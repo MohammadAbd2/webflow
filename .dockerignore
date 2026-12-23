@@ -8,7 +8,7 @@
 node_modules
 dist
 coverage
-backend
+reports
 *.log
 __pycache__
 *.py[cod]

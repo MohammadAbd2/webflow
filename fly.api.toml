@@ -1,0 +1,20 @@
+# Replace both app names and the browser origin before creating the Fly apps.
+app = "webflow-api-change-me"
+primary_region = "ams"
+
+[build]
+  dockerfile = "Dockerfile.fly-api"
+
+[env]
+  APP_ENV = "production"
+  UPLOAD_DIR = "/data/contracts"
+  CORS_ORIGINS = "https://webflow.hostyw.com,https://webflow-web-change-me.fly.dev"
+
+[[mounts]]
+  source = "contracts_data"
+  destination = "/data/contracts"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "512mb"

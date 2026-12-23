@@ -1,5 +1,29 @@
 # Webflow Project Hub improvement roadmap
 
+## Code structure and readability refactor
+
+The goal is to make the source easy for a teammate or teacher to follow. Keep each file focused on one screen or closely related workflow, reuse shared controls, and add short comments where they explain a component's or function's responsibility. Preserve current behavior while moving code.
+
+### Refactor sequence
+
+- [ ] Audit component and API file boundaries and record each export's current consumers.
+- [x] Move workspace screens into feature folders and import each component directly.
+- [x] Split `TeamWorkflows.jsx` into client requests, team and roster workflows, and project approval modules.
+- [x] Break `App.jsx` into focused hooks for authentication, project loading, task actions, and approval actions; keep `App` responsible for composition and navigation.
+- [ ] Split `backend/app/main.py` into routers by domain: authentication and accounts, projects and requests, teams and invitations, tasks and sprints, contracts and reviews, and messaging and notifications. Keep shared authorization and serialization in their existing modules.
+- [ ] Reformat dense JSX and Python functions, remove unused imports/helpers, and add concise team-style comments at component and function boundaries.
+- [ ] Update README code layout and check every moved import and route registration.
+- [ ] Build the frontend and run the existing backend/integration checks after each extraction batch.
+
+### Frontend progress
+
+- [x] Separate the role dashboards and notification center in `src/dashboard/`.
+- [x] Move project reviews, charts, roadmap controls and project status into `src/projects/`.
+- [x] Share form fields, employee selection, task triggers and browser storage where they recur.
+- [x] Separate workspace loading in `src/hooks/` from update handlers in `src/actions/`.
+- [x] Format the React files, document named functions and update the README walkthrough.
+- [x] Check the production build and add tests for task dependencies, roadmap progress and project status.
+
 ## Goal
 
 Make the client, employee, and admin dashboards reliable views of the same project data, with clear role rules, persisted actions, useful feedback on failures, and no misleading demo actions in signed-in workflows.
@@ -37,7 +61,7 @@ Make the client, employee, and admin dashboards reliable views of the same proje
 
 - [x] Load contracts per project, persist signatures/amendment requests, and show admin review decisions.
 - Verify message delivery/read state and notification targets against persisted conversations and user access.
-- [ ] Connect remaining account/tag controls and invitation/approval counts to the database.
+- [x] Connect account types, status, tags, invitations, and approval counts to persisted API data; refresh dependent counts after account and tag changes and clear preview invitations for signed-in accounts.
 
 ## Phase 5 — Reliability, security, and release readiness
 

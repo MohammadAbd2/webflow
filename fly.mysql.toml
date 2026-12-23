@@ -1,0 +1,19 @@
+# MySQL is private: no public services are declared in this file.
+app = "webflow-mysql-change-me"
+primary_region = "ams"
+
+[build]
+  image = "mysql:8.4"
+
+[env]
+  MYSQL_DATABASE = "stride"
+  MYSQL_USER = "stride"
+
+[[mounts]]
+  source = "mysql_data"
+  destination = "/var/lib/mysql"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "1024mb"

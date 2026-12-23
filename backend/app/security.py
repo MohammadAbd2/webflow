@@ -1,4 +1,3 @@
-import os
 import base64
 import hashlib
 import hmac
@@ -10,12 +9,14 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from .db import get_db
 from .models import User
+from .config import jwt_secret
 
-SECRET_KEY = os.getenv("JWT_SECRET", "local-development-secret-change-before-deploy")
+SECRET_KEY = jwt_secret()
 ALGORITHM = "HS256"
 bearer = HTTPBearer(auto_error=False)
 
 def hash_password(password: str) -> str:
+    """Hash a password with a fresh salt before it is stored in the user table."""
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
     return "scrypt$16384$8$1${}${}".format(
@@ -24,6 +25,7 @@ def hash_password(password: str) -> str:
     )
 
 def verify_password(password: str, password_hash: str) -> bool:
+    """Check a submitted password using the parameters stored with its hash."""
     try:
         algorithm, n, r, p, salt_b64, digest_b64 = password_hash.split("$", 5)
         if algorithm != "scrypt":
@@ -39,10 +41,12 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 def issue_token(user: User) -> str:
+    """Create a signed access token for the authenticated account."""
     expiry = datetime.now(timezone.utc) + timedelta(hours=12)
     return jwt.encode({"sub": str(user.id), "role": user.role, "exp": expiry}, SECRET_KEY, algorithm=ALGORITHM)
 
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
+    """Resolve the bearer token to an active account or reject the request."""
     if credentials is None:
         raise HTTPException(status_code=401, detail="Bearer token required")
     try:
@@ -55,6 +59,7 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     return user
 
 def require_roles(*roles: str):
+    """Build a dependency that limits a route to the supplied account roles."""
     def check(user: User = Depends(current_user)):
         if user.role not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")

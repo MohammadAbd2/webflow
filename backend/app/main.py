@@ -15,10 +15,14 @@ from .db import Base, SessionLocal, engine, get_db
 from .models import User, UserTag, Project, ProjectStep, Team, TeamMember, Sprint, Task, Contract, ContractSignature, CancellationRequest, ProjectRequest, ProjectRequestComment, RosterTeam, RosterMember, EmployeeReview, Notification, Conversation, ConversationMember, Message
 from .schemas import RegisterIn, LoginIn, AccountUpdateIn, ProjectCompletionIn, AdminProjectStatusIn, ProjectIn, ProjectStepIn, ProjectRequestIn, ProjectRequestCommentIn, EmployeeProfileIn, EmployeeReviewIn, EmployeeReviewUpdateIn, UserTagIn, UserRoleIn, TeamIn, TeamBatchIn, TeamReviewIn, TaskIn, TaskUpdateIn, TaskWorkflowIn, SprintIn, SprintReviewIn, TaskSprintIn, DecisionIn, ContractReviewIn, ContractAdminSignaturesIn, CancelIn, ConversationIn, MessageIn, NotificationReadIn, UserStatusIn, AdminExperiencePointsIn, ClientProfileIn, AdminRequestChangeIn, RosterTeamIn, InviteEmployeesIn, AdminProjectTeamIn
 from .security import hash_password, verify_password, issue_token, current_user, require_roles
+from .serializers import account_json, client_label, message_json, notification_json, project_json, task_json, user_json, utc_iso
+from .config import cors_origins, upload_directory, validate_production_config
+from .storage import profile_photo_path
 
+validate_production_config()
 app = FastAPI(title="Webflow Project Hub API", version="1.0.0")
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
-UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/data/contracts"))
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+UPLOAD_DIR = Path(upload_directory())
 
 @app.on_event("startup")
 def startup():
@@ -109,16 +113,6 @@ def startup():
             db.add_all([UserTag(key=key,name=name) for key,name in [("product_owner","Product owner"),("scrum_master","Scrum master"),("developer","Developer"),("designer","Designer"),("content","Content specialist"),("qa","Quality assurance")]])
             db.commit()
 
-def user_json(u):
-    return {"id":u.id,"name":u.name,"username":u.username,"organization_name":u.organization_name,"email":u.email,"role":u.role,"active":u.active,"tags":u.tags.split(",") if u.tags else [],"level":u.level,"experience_points":u.experience_points,"services":json.loads(u.services_json or "[]"),"portfolio":json.loads(u.portfolio_json or "[]"),"profile_photo_url":u.profile_photo_url}
-
-def account_json(user):
-    return {**user_json(user), "phone_number": user.phone_number}
-
-def profile_photo_path(user_id: int) -> Path:
-    directory = UPLOAD_DIR / "profile_photos"
-    return directory / f"user_{user_id}"
-
 @app.post("/users/me/profile-photo")
 async def upload_profile_photo(file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)):
     allowed = {
@@ -139,12 +133,12 @@ async def upload_profile_photo(file: UploadFile = File(...), db: Session = Depen
         valid_signature = valid_signature and raw[8:12] == b"WEBP"
     if not valid_signature:
         raise HTTPException(415, "The uploaded file does not match its image format")
-    directory = profile_photo_path(user.id).parent
+    directory = profile_photo_path(UPLOAD_DIR, user.id).parent
     directory.mkdir(parents=True, exist_ok=True)
-    target = profile_photo_path(user.id).with_suffix(extension)
+    target = profile_photo_path(UPLOAD_DIR, user.id).with_suffix(extension)
     target.write_bytes(raw)
     for old_extension in (".jpg", ".png", ".gif", ".webp"):
-        old_path = profile_photo_path(user.id).with_suffix(old_extension)
+        old_path = profile_photo_path(UPLOAD_DIR, user.id).with_suffix(old_extension)
         if old_path != target and old_path.exists():
             old_path.unlink()
     user.profile_photo_url = f"/api/profile-photos/{user.id}"
@@ -157,28 +151,12 @@ def get_profile_photo(user_id: int, db: Session = Depends(get_db)):
     user = db.get(User, user_id)
     if not user or not user.profile_photo_url:
         raise HTTPException(404, "Profile photo not found")
-    photo = next((profile_photo_path(user_id).with_suffix(ext) for ext in (".jpg", ".png", ".gif", ".webp") if profile_photo_path(user_id).with_suffix(ext).is_file()), None)
+    photo = next((profile_photo_path(UPLOAD_DIR, user_id).with_suffix(ext) for ext in (".jpg", ".png", ".gif", ".webp") if profile_photo_path(UPLOAD_DIR, user_id).with_suffix(ext).is_file()), None)
     if not photo:
         raise HTTPException(404, "Profile photo not found")
     media_type = {".jpg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}[photo.suffix]
     return FileResponse(photo, media_type=media_type, headers={"Cache-Control": "no-cache"})
 
-
-def client_label(user):
-    return (user.organization_name or user.name) if user else None
-
-
-def project_json(p, db=None):
-    client = db.get(User, p.client_id) if db else None
-    owner = db.get(User, p.owner_id) if db else None
-    return {"id":p.id,"name":p.name,"description":p.description,"client_id":p.client_id,"client_name":client_label(client),"owner_id":p.owner_id,"owner_name":owner.name if owner else None,"stage":p.stage,"progress":100 if p.completed_at else p.progress,"target_date":p.target_date,"setup_status":p.setup_status,"cancellation_status":p.cancellation_status,"completion_due_at":utc_iso(p.completion_due_at),"completed_at":utc_iso(p.completed_at)}
-
-def task_json(t):
-    try:
-        trigger_task_ids=json.loads(t.trigger_task_ids_json or "[]")
-    except (TypeError, json.JSONDecodeError):
-        trigger_task_ids=[]
-    return {"id":t.id,"project_id":t.project_id,"team_id":t.team_id,"title":t.title,"description":t.description,"status":t.status,"priority":t.priority,"complexity":t.complexity,"story_points":t.story_points,"estimated_hours":t.estimated_hours,"assignee_id":t.assignee_id,"sprint_id":t.sprint_id,"project_step_id":t.project_step_id,"position":t.position,"trigger_task_ids":trigger_task_ids,"ai_generated":t.ai_generated,"due_date":t.due_date,"completed_at":t.completed_at}
 
 def can_manage_project_tasks(db:Session,project:Project,user:User)->bool:
     if user.role=="admin":
@@ -201,13 +179,6 @@ def reorder_task(db:Session,task:Task,status:str,position:int|None):
 
 def add_notification(db:Session,user_id:int,kind:str,title:str,body:str="",target:str=""):
     db.add(Notification(user_id=user_id,kind=kind,title=title,body=body,target=target))
-
-def notification_json(n:Notification):
-    return {"id":n.id,"kind":n.kind,"title":n.title,"body":n.body,"target":n.target,"read":n.read_at is not None,"created_at":n.created_at}
-
-def message_json(m:Message,user_id:int):
-    state="read" if m.read_at else "delivered" if m.delivered_at else "sent"
-    return {"id":m.id,"sender_id":m.sender_id,"body":m.body,"status":state if m.sender_id==user_id else None,"created_at":m.created_at}
 
 @app.get("/health")
 def health(): return {"status":"ok"}
@@ -424,10 +395,6 @@ def set_tags(user_id: int, tags: list[str], db: Session=Depends(get_db), admin: 
                          "Current tags: " + (", ".join(selected).replace("_", " ") or "None"), "Settings")
     db.commit()
     return user_json(user)
-
-def utc_iso(value: datetime | None):
-    return value.replace(tzinfo=timezone.utc).isoformat() if value else None
-
 
 def notify_project_status(db: Session, project: Project, title: str, detail: str):
     member_ids = select(TeamMember.user_id).join(Team).where(
@@ -889,7 +856,13 @@ def update_user_role(user_id:int,data:UserRoleIn,db:Session=Depends(get_db),admi
 
 @app.get("/admin/tags")
 def list_workspace_tags(db:Session=Depends(get_db),admin:User=Depends(require_roles("admin"))):
-    return [{"id":tag.id,"key":tag.key,"name":tag.name,"user_count":db.scalar(select(func.count(User.id)).where(User.tags.contains(tag.key))) or 0} for tag in db.scalars(select(UserTag).order_by(UserTag.name)).all()]
+    tags=db.scalars(select(UserTag).order_by(UserTag.name)).all()
+    assigned={tag.key:0 for tag in tags}
+    for value in db.scalars(select(User.tags)).all():
+        for key in set((value or "").split(",")):
+            if key in assigned:
+                assigned[key]+=1
+    return [{"id":tag.id,"key":tag.key,"name":tag.name,"user_count":assigned[tag.key]} for tag in tags]
 
 @app.post("/admin/tags",status_code=201)
 def create_workspace_tag(data:UserTagIn,db:Session=Depends(get_db),admin:User=Depends(require_roles("admin"))):

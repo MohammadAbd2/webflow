@@ -13,7 +13,7 @@ from sqlalchemy import select
 from .db import Base, SessionLocal, engine
 from .models import (
     Contract, Conversation, ConversationMember, Message, Notification,
-    Project, ProjectStep, Sprint, Task, Team, TeamMember, User,
+    Project, ProjectRequest, ProjectStep, Sprint, Task, Team, TeamMember, User,
 )
 from .security import hash_password, verify_password
 
@@ -113,6 +113,10 @@ def main():
         client2 = users["demo.client2@example.com"]
         first = project_for("Northstar client portal", client, owner)
         second = project_for("Lumen commerce site", client2, owner)
+        third = project_for("Harbor booking platform", client, owner)
+        third.setup_status = "pending_admin_review"
+        third.stage = "Discovery"
+        third.progress = 10
 
         team_specs = [
             (first, "Product design", designer, [designer, scrum, owner]),
@@ -120,6 +124,8 @@ def main():
             (first, "Backend", scrum, [backend, scrum, owner]),
             (second, "Frontend", scrum, [frontend, scrum, owner]),
             (second, "Content & SEO", scrum, [scrum, designer]),
+            (third, "Product design", designer, [designer, owner]),
+            (third, "Frontend", scrum, [frontend, scrum]),
         ]
         teams = {}
         for project, name, lead, members in team_specs:
@@ -137,22 +143,62 @@ def main():
                 if not membership:
                     membership = TeamMember(team_id=team.id, user_id=member.id, is_scrum_master=member.id == lead.id)
                     db.add(membership)
-                membership.invitation_status = "pending" if project.id == second.id and name == "Content & SEO" and member.id != lead.id else "accepted"
+                membership.invitation_status = "pending" if (
+                    project.id == second.id and name == "Content & SEO" and member.id != lead.id
+                    or project.id == third.id and member.id != lead.id
+                ) else "accepted"
                 membership.is_scrum_master = member.id == lead.id
 
         db.flush()
-        for project in (first, second):
+        for project in (first, second, third):
             sprint = db.scalar(select(Sprint).where(Sprint.project_id == project.id))
             if not sprint:
                 sprint = Sprint(project_id=project.id, name="Sprint 01 · Delivery", start_date=date.today(), end_date=date.today() + timedelta(days=13))
                 db.add(sprint)
                 db.flush()
-            if not db.scalar(select(Task).where(Task.project_id == project.id)):
-                team = teams[(project.id, "Frontend")]
-                db.add_all([
-                    Task(project_id=project.id, team_id=team.id, sprint_id=sprint.id, title="Build responsive navigation", description="Implement and verify the shared responsive navigation.", status="in_progress", priority="high", complexity="standard", story_points=5, assignee_id=frontend.id),
-                    Task(project_id=project.id, team_id=team.id, sprint_id=None, title="Review accessibility states", description="Check keyboard, focus, and screen reader behaviour.", status="waiting", priority="medium", complexity="complex", story_points=8, assignee_id=None, ai_generated=True),
-                ])
+            task_specs = [
+                ("Build responsive navigation", "Implement and verify the shared responsive navigation.", "in_progress", "high", "standard", 5, frontend, sprint.id),
+                ("Review accessibility states", "Check keyboard, focus, and screen reader behaviour.", "waiting", "medium", "complex", 8, None, None),
+                ("Prepare client journey wireframes", "Map the main booking and account journeys.", "in_review", "high", "standard", 3, designer, sprint.id),
+                ("Document API error responses", "Record expected validation and permission responses.", "done", "low", "simple", 2, backend, sprint.id),
+            ]
+            for title, description, status, priority, complexity, points, assignee, sprint_id in task_specs:
+                task_title = f"{title} · {project.name}"
+                if not db.scalar(select(Task).where(Task.project_id == project.id, Task.title == task_title)):
+                    db.add(Task(
+                        project_id=project.id,
+                        team_id=teams[(project.id, "Frontend")].id,
+                        sprint_id=sprint_id,
+                        title=task_title,
+                        description=description,
+                        status=status,
+                        priority=priority,
+                        complexity=complexity,
+                        story_points=points,
+                        estimated_hours=points * 2,
+                        assignee_id=assignee.id if assignee else None,
+                        ai_generated=title == "Review accessibility states",
+                    ))
+
+        request = db.scalar(select(ProjectRequest).where(
+            ProjectRequest.client_id == client.id,
+            ProjectRequest.name == "Harbor booking platform discovery",
+        ))
+        if not request:
+            db.add(ProjectRequest(
+                client_id=client.id,
+                requested_owner_id=owner.id,
+                project_id=third.id,
+                name="Harbor booking platform discovery",
+                description="Mock request for testing the client request and product-owner review flow.",
+                steps_json=json.dumps([
+                    {"name": "Discovery", "description": "Confirm goals and user needs."},
+                    {"name": "Design", "description": "Agree on the booking experience."},
+                    {"name": "Development", "description": "Build the first usable release."},
+                ]),
+                target_date=date.today() + timedelta(days=75),
+                status="open",
+            ))
 
         if not db.scalar(select(Contract).where(Contract.project_id == first.id)):
             contract_path = "/data/contracts/northstar-demo-agreement.pdf"

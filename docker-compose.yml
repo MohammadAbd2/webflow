@@ -22,7 +22,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-stride}:${MYSQL_PASSWORD:-stride-local-password}@db:3306/${MYSQL_DATABASE:-stride}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-password}
       JWT_SECRET: ${JWT_SECRET:-replace-this-development-secret}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@webflow.local}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-Admin123!}
@@ -43,6 +45,8 @@ services:
   web:
     build: .
     restart: unless-stopped
+    environment:
+      API_UPSTREAM: api:8000
     ports:
       - "${WEBFLOW_WEB_BIND:-127.0.0.1}:8080:80"
     depends_on:
