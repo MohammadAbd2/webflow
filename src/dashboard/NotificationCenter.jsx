@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { timeAgo } from '../utils/time';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 const previewNotifications = [
   {
@@ -57,27 +58,23 @@ export function NotificationGlyph({ kind }) {
 }
 
 // Load signed-in notifications and route each item to its related workspace screen.
-export function NotificationCenter({ onNavigate, authUser }) {
+export function NotificationCenter({ onNavigate, authUser, onNotificationsChange }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState(previewNotifications);
 
   useEffect(() => {
-    const token = localStorage.getItem('stride_token');
-    if (!authUser || !token) {
+    if (!authUser) {
       setItems(previewNotifications);
       return undefined;
     }
 
     let cancelled = false;
+    setItems([]);
 
     // Refresh the notification menu for the signed-in user.
     const refresh = async () => {
       try {
-        const response = await fetch('/api/notifications', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!response.ok) return;
-        const notifications = await response.json();
+        const notifications = await workspaceRequest('/notifications');
         if (!cancelled) setItems(notifications);
       } catch {
         // Keep the last loaded notifications visible during a temporary network issue.
@@ -94,18 +91,16 @@ export function NotificationCenter({ onNavigate, authUser }) {
 
   const unreadCount = items.filter((item) => !item.read).length;
 
+  useEffect(() => {
+    onNotificationsChange?.(items);
+  }, [items, onNotificationsChange]);
+
   // Mark a notification as read and update the unread count.
   const markRead = async (ids, all = false) => {
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
     try {
-      await fetch('/api/notifications/read', {
+      await workspaceRequest('/notifications/read', {
         method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(all ? { all: true } : { ids }),
+        data: all ? { all: true } : { ids },
       });
     } catch {
       // The next refresh will pick up the read state if the request did not reach the API.
@@ -119,12 +114,13 @@ export function NotificationCenter({ onNavigate, authUser }) {
     setOpen(false);
 
     const target = item.target || '';
-    if (target === 'Messages' || target.startsWith('/messages')) return onNavigate('Messages');
+    if (target === 'Messages') return onNavigate('Messages');
+    if (target.startsWith('/messages')) return onNavigate(target);
     if (target === 'Invitations' || target === '/invitations') return onNavigate('Invitations');
     if (target === '/project-requests') return onNavigate('Client requests');
     if (target === '/roster-teams') return onNavigate('Teams');
-    if (/^\/projects\/\d+$/.test(target)) return onNavigate(target);
-    if (target === 'Projects' || target.startsWith('/projects')) return onNavigate('Projects');
+    if (target === 'Projects') return onNavigate('Projects');
+    if (target.startsWith('/projects')) return onNavigate(target);
     if (target.includes('admin')) return onNavigate('Approvals');
     return onNavigate('Settings');
   };

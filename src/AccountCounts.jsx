@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { workspaceRequest } from './api/workspaceRequest';
 
 // Show the number of accounts in each workspace role.
 export default function AccountCounts() {
@@ -7,17 +8,13 @@ export default function AccountCounts() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const token = localStorage.getItem('stride_token');
 
     // Fetch the latest account totals for the people screen.
     const refresh = async () => {
       try {
-        const response = await fetch('/api/admin/users?limit=1&include_total=true', {
-          headers: { Authorization: `Bearer ${token}` },
+        const body = await workspaceRequest('/admin/users?limit=1&include_total=true', {
           signal: controller.signal,
         });
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.detail || 'Could not load account totals');
         setCounts(body.counts);
         setError('');
       } catch (requestError) {

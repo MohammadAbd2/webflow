@@ -7,11 +7,17 @@ import { workspaceRequest } from '../api/workspaceRequest';
 export function useWorkspaceSync({
   authUser,
   setApiPeople,
+  setAccountTotals,
   setApiProjects,
+  setWorkspaceLoading,
+  setWorkspaceError,
+  workspaceReloadKey,
   setApiRequests,
   setAuthUser,
   view,
   setInvites,
+  setInvitationsLoading,
+  setInvitationsError,
   notify,
   apiProjects,
   setContractFiles,
@@ -23,86 +29,115 @@ export function useWorkspaceSync({
   setRole,
   setTasks,
 }) {
-  // Load the directory, projects and project steps when an account signs in.
+  // Load trusted server data when an account signs in; never reuse preview data.
   useEffect(() => {
-    if (authUser) {
-      const token = localStorage.getItem('stride_token');
-      if (token) {
-        const headers = { Authorization: `Bearer ${token}` };
-        fetch('/api/employees', { headers })
-          .then((r) => (r.ok ? r.json() : []))
-          .then(setApiPeople)
-          .catch(() => {});
-        (async () => {
-          try {
-            const r = await fetch('/api/projects', { headers });
-            if (!r.ok) return;
-            const rows = await r.json();
-            const enriched = await Promise.all(
-              rows.map(async (project) => {
-                let steps = [];
-                try {
-                  const stepResponse = await fetch(`/api/projects/${project.id}/steps`, { headers });
-                  if (stepResponse.ok) steps = await stepResponse.json();
-                } catch {}
-                return {
-                  ...project,
-                  steps: steps.length
-                    ? steps.map((step) => ({ name: step.name, description: step.description }))
-                    : defaultProjectSteps,
-                };
-              }),
-            );
-            setApiProjects(enriched);
-          } catch {}
-        })();
-        if (
-          authUser.role === 'client' ||
-          (authUser.role === 'employee' && authUser.tags?.includes('product_owner'))
-        )
-          fetch('/api/project-requests', { headers })
-            .then((r) => (r.ok ? r.json() : []))
-            .then(setApiRequests)
-            .catch(() => {});
+    let active = true;
+    if (!authUser) {
+      setWorkspaceLoading(false);
+      setWorkspaceError('');
+      return () => {
+        active = false;
+      };
+    }
+    setWorkspaceLoading(true);
+    setWorkspaceError('');
+    setApiPeople([]);
+    setAccountTotals(null);
+    setApiProjects([]);
+    setApiRequests([]);
+    setProjectTeams({});
+    setTasks([]);
+    setProjects([]);
+    setInvites([]);
+    setInvitationsLoading(false);
+    setInvitationsError('');
+    setContractFiles([]);
+    setCancellationRequests([]);
+    if (!localStorage.getItem('stride_token')) {
+      setWorkspaceError('Your session is missing its access token. Sign in again to reload the workspace.');
+      setWorkspaceLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    async function loadWorkspace() {
+      try {
+        const [employees, rows] = await Promise.all([
+          workspaceRequest('/employees'),
+          workspaceRequest('/projects'),
+        ]);
+        const enriched = await Promise.all(
+          rows.map(async (project) => {
+            try {
+              const steps = await workspaceRequest(`/projects/${project.id}/steps`);
+              if (steps.length) return { ...project, steps: steps.map((step) => ({ ...step })) };
+            } catch {}
+            return { ...project, steps: defaultProjectSteps };
+          }),
+        );
+        if (!active) return;
+        setApiPeople(employees);
+        setApiProjects(enriched);
+      } catch (error) {
+        if (active) setWorkspaceError(error.message);
+      } finally {
+        if (active) setWorkspaceLoading(false);
       }
     }
-  }, [authUser]);
+    loadWorkspace();
+    return () => {
+      active = false;
+    };
+  }, [authUser?.id, authUser?.role, authUser?.tags, workspaceReloadKey]);
+
+  // Keep the administrator's totals independent of the paged people directory.
+  useEffect(() => {
+    if (authUser?.role !== 'admin' || !localStorage.getItem('stride_token')) {
+      setAccountTotals(null);
+      return;
+    }
+    let active = true;
+    const refreshTotals = async () => {
+      try {
+        const result = await workspaceRequest('/admin/users?limit=1&include_total=true');
+        if (active) setAccountTotals(result.counts);
+      } catch {}
+    };
+    refreshTotals();
+    const timer = setInterval(refreshTotals, 30000);
+    window.addEventListener('focus', refreshTotals);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshTotals);
+    };
+  }, [authUser?.id, authUser?.role]);
 
   // Refresh project status on a timer and when the tab regains focus.
   useEffect(() => {
     if (!authUser?.id) return;
-    const token = localStorage.getItem('stride_token');
+    if (!localStorage.getItem('stride_token')) return;
     let active = true;
 
-    // Merge changed lifecycle fields into the projects already on screen.
+    // Refresh lifecycle and roadmap fields, then trigger dependent workspace loaders.
     async function refreshProjectStatus() {
       try {
-        const response = await fetch('/api/projects', { headers: { Authorization: `Bearer ${token}` } });
-        if (!response.ok) return;
-        const rows = await response.json();
+        const rows = await workspaceRequest('/projects');
+        const enriched = await Promise.all(
+          rows.map(async (project) => {
+            try {
+              return { ...project, steps: await workspaceRequest(`/projects/${project.id}/steps`) };
+            } catch {}
+            return project;
+          }),
+        );
         if (!active) return;
         setApiProjects((current) => {
-          const byId = new Map(rows.map((row) => [row.id, row]));
-          let changed = false;
-          const next = current.map((project) => {
+          const byId = new Map(enriched.map((row) => [row.id, row]));
+          return current.map((project) => {
             const row = byId.get(project.id);
-            if (
-              !row ||
-              [
-                'completed_at',
-                'completion_due_at',
-                'cancellation_status',
-                'progress',
-                'stage',
-                'setup_status',
-                'client_name',
-              ].every((key) => project[key] === row[key])
-            )
-              return project;
-            changed = true;
-            return { ...project, ...row };
+            return row ? { ...project, ...row, steps: row.steps || project.steps } : project;
           });
-          return changed ? next : current;
         });
       } catch {}
     }
@@ -112,6 +147,26 @@ export function useWorkspaceSync({
       active = false;
       clearInterval(timer);
       window.removeEventListener('focus', refreshProjectStatus);
+    };
+  }, [authUser?.id]);
+
+  // Keep the employee directory current for profile, team, and task displays.
+  useEffect(() => {
+    if (!authUser?.id || !localStorage.getItem('stride_token')) return;
+    let active = true;
+    const refreshPeople = async () => {
+      try {
+        const rows = await workspaceRequest('/employees?limit=50');
+        if (active) setApiPeople(rows);
+      } catch {}
+    };
+    refreshPeople();
+    const timer = setInterval(refreshPeople, 30000);
+    window.addEventListener('focus', refreshPeople);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshPeople);
     };
   }, [authUser?.id]);
 
@@ -142,123 +197,156 @@ export function useWorkspaceSync({
     };
   }, [authUser?.id]);
 
-  // Refresh requests when a client or employee opens the request list.
+  // Keep the request lists and admin queue fresh without requiring screen navigation.
   useEffect(() => {
-    if (view !== 'Client requests' || !authUser || authUser.role === 'admin') return;
+    const canSeeRequests =
+      authUser?.role === 'admin' ||
+      authUser?.role === 'client' ||
+      (authUser?.role === 'employee' && authUser.tags?.includes('product_owner'));
+    if (!canSeeRequests) {
+      setApiRequests([]);
+      return;
+    }
     let current = true;
-    workspaceRequest('/project-requests')
-      .then((rows) => {
+    const refreshRequests = async () => {
+      try {
+        const rows = await workspaceRequest('/project-requests');
         if (current) setApiRequests(rows);
-      })
-      .catch(() => {});
+      } catch {}
+    };
+    refreshRequests();
+    const timer = setInterval(refreshRequests, 15000);
+    window.addEventListener('focus', refreshRequests);
     return () => {
       current = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshRequests);
     };
-  }, [view, authUser]);
+  }, [authUser?.id, authUser?.role, authUser?.tags]);
 
   // Load invitations for the signed-in employee.
   useEffect(() => {
     if (authUser?.role !== 'employee') {
-      if (authUser) setInvites([]);
+      setInvites([]);
+      setInvitationsLoading(false);
+      setInvitationsError('');
       return;
     }
-    const token = localStorage.getItem('stride_token');
     let active = true;
     setInvites([]);
-    if (!token)
-      return () => {
-        active = false;
-      };
-    fetch('/api/invitations', { headers: { Authorization: `Bearer ${token}` } })
-      .then(async (response) => {
-        const rows = await response.json();
-        if (!response.ok) throw new Error(rows.detail || 'Could not load invitations');
-        if (active)
-          setInvites(
-            rows.map((row) => ({
-              id: row.id,
-              serverId: row.id,
-              project: row.project,
-              team: row.team,
-              owner: 'Project owner',
-              due: 'See project plan',
-              role: row.is_scrum_master ? 'Scrum master' : 'Team member',
-            })),
-          );
-      })
-      .catch((error) => {
-        if (active) notify(error.message);
-      });
+    setInvitationsLoading(true);
+    setInvitationsError('');
+    let warned = false;
+    const refreshInvitations = async () => {
+      try {
+        const rows = await workspaceRequest('/invitations');
+        if (!active) return;
+        warned = false;
+        setInvitationsError('');
+        setInvitationsLoading(false);
+        setInvites(
+          rows.map((row) => ({
+            id: row.id,
+            serverId: row.id,
+            project: row.project,
+            team: row.team,
+            owner: 'Project owner',
+            due: 'See project plan',
+            role: row.is_scrum_master ? 'Scrum master' : 'Team member',
+          })),
+        );
+      } catch (error) {
+        if (active) {
+          setInvitationsError(error.message);
+          setInvitationsLoading(false);
+        }
+        if (active && !warned) notify(error.message);
+        warned = true;
+      }
+    };
+    refreshInvitations();
+    const timer = setInterval(refreshInvitations, 15000);
+    window.addEventListener('focus', refreshInvitations);
     return () => {
       active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshInvitations);
     };
   }, [authUser?.id, authUser?.role, view === 'Invitations']);
 
   // Collect contract versions for every accessible project.
   useEffect(() => {
     if (!authUser || !apiProjects.length) return;
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
+    if (!localStorage.getItem('stride_token')) return;
     let active = true;
-    Promise.all(
-      apiProjects.map(async (project) => {
-        try {
-          const response = await fetch(`/api/projects/${project.id}/contracts`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!response.ok) return [];
-          return (await response.json()).map((contract) => ({
-            ...contract,
-            project_id: project.id,
-            project_name: project.name,
-            project_owner_id: project.owner_id,
-          }));
-        } catch {
-          return [];
-        }
-      }),
-    ).then((groups) => {
-      if (active) setContractFiles(groups.flat());
-    });
+    let refreshing = false;
+    const refreshContracts = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const groups = await Promise.all(
+          apiProjects.map(async (project) => {
+            try {
+              return (await workspaceRequest(`/projects/${project.id}/contracts`)).map((contract) => ({
+                ...contract,
+                project_id: project.id,
+                project_name: project.name,
+                project_owner_id: project.owner_id,
+              }));
+            } catch {
+              return [];
+            }
+          }),
+        );
+        if (active) setContractFiles(groups.flat());
+      } finally {
+        refreshing = false;
+      }
+    };
+    refreshContracts();
+    const timer = setInterval(refreshContracts, 15000);
+    window.addEventListener('focus', refreshContracts);
     return () => {
       active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshContracts);
     };
   }, [apiProjects, authUser]);
 
   // Only administrators review pending cancellations.
   useEffect(() => {
-    if (authUser?.role !== 'admin') return;
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
+    if (authUser?.role !== 'admin' || !localStorage.getItem('stride_token')) {
+      setCancellationRequests([]);
+      return;
+    }
     let active = true;
-    fetch('/api/admin/cancellation-requests', { headers: { Authorization: `Bearer ${token}` } })
-      .then(async (response) => {
-        const rows = await response.json();
-        if (!response.ok) throw new Error(rows.detail || 'Could not load cancellation requests');
+    const refreshCancellations = async () => {
+      try {
+        const rows = await workspaceRequest('/admin/cancellation-requests');
         if (active) setCancellationRequests(rows);
-      })
-      .catch((error) => {
+      } catch (error) {
         if (active) notify(error.message);
-      });
+      }
+    };
+    refreshCancellations();
+    const timer = setInterval(refreshCancellations, 15000);
+    window.addEventListener('focus', refreshCancellations);
     return () => {
       active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshCancellations);
     };
-  }, [authUser]);
+  }, [authUser?.id, authUser?.role]);
 
   // Group project teams by the project ID used in the interface.
   useEffect(() => {
     if (!apiProjects.length || !authUser) return;
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
+    if (!localStorage.getItem('stride_token')) return;
     let active = true;
     Promise.all(
       apiProjects.map(async (project) => {
         try {
-          const response = await fetch(`/api/projects/${project.id}/teams`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!response.ok) return [project.id, []];
-          const rows = await response.json();
+          const rows = await workspaceRequest(`/projects/${project.id}/teams`);
           return [
             project.id,
             rows.map((team) => ({
@@ -317,16 +405,20 @@ export function useWorkspaceSync({
       stage: p.stage || 'Planning',
       steps: p.steps || defaultProjectSteps,
       due: p.target_date || 'TBD',
-      health: ['pending_admin_review', 'pending_team_review'].includes(p.setup_status)
-        ? 'Pending admin approval'
-        : p.setup_status === 'approved'
-          ? 'On track'
-          : 'In setup',
-      teamSetupStatus: ['pending_admin_review', 'pending_team_review'].includes(p.setup_status)
-        ? 'Pending admin approval'
-        : p.setup_status === 'approved'
-          ? 'Approved'
-          : 'Not started',
+      health: p.setup_status === 'pending_team_review'
+        ? 'Awaiting team review'
+        : p.setup_status === 'pending_admin_review'
+          ? 'Pending admin approval'
+          : p.setup_status === 'approved'
+            ? 'On track'
+            : 'In setup',
+      teamSetupStatus: p.setup_status === 'pending_team_review'
+        ? 'Awaiting team review'
+        : p.setup_status === 'pending_admin_review'
+          ? 'Pending admin approval'
+          : p.setup_status === 'approved'
+            ? 'Approved'
+            : 'Not started',
       color: 'violet',
       contract: 'Check contracts',
       requestOnly: false,
@@ -381,23 +473,14 @@ export function useWorkspaceSync({
   // Load tasks with their team names and compute dependencies from the same response.
   useEffect(() => {
     if (!authUser || !apiProjects.length) return;
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
+    if (!localStorage.getItem('stride_token')) return;
     let active = true;
-    const headers = { Authorization: `Bearer ${token}` };
     Promise.all(
       apiProjects.map(async (item) => {
         try {
-          const [taskResponse, teamResponse] = await Promise.all([
-            fetch(`/api/projects/${item.id}/tasks`, { headers }),
-            authUser.role === 'client'
-              ? Promise.resolve(null)
-              : fetch(`/api/projects/${item.id}/teams`, { headers }),
-          ]);
-          if (!taskResponse.ok) return [];
           const [rows, teams] = await Promise.all([
-            taskResponse.json(),
-            teamResponse?.ok ? teamResponse.json() : [],
+            workspaceRequest(`/projects/${item.id}/tasks`),
+            authUser.role === 'client' ? Promise.resolve([]) : workspaceRequest(`/projects/${item.id}/teams`),
           ]);
           return rows.map((task) => {
             const team = teams.find((x) => x.id === task.team_id);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { contractActions } from '../src/actions/contractActions.js';
 import { taskActions } from '../src/actions/taskActions.js';
 import { applyTaskTriggers } from '../src/tasks/taskTriggers.js';
 import { roadmapStageMetrics } from '../src/projects/roadmapStageMetrics.js';
@@ -65,4 +66,52 @@ test('cancellation takes priority over completion and pending confirmation', () 
   assert.equal(projectStatus(project), 'Completed');
   project.cancellationStatus = 'Cancelled';
   assert.equal(projectStatus(project), 'Cancelled');
+});
+
+test('contract preview opens a tab before fetching the protected PDF', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousWindow = globalThis.window;
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previewWindow = {
+    location: { href: '' },
+    addEventListener: () => {},
+    close: () => {},
+  };
+  let openedWith;
+
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: () => 'test-token' },
+  });
+  globalThis.window = {
+    open: (...args) => {
+      openedWith = args;
+      return previewWindow;
+    },
+  };
+  globalThis.fetch = async (url, options) => {
+    assert.deepEqual(openedWith, ['about:blank', '_blank']);
+    assert.equal(url, '/api/contracts/42/file');
+    assert.equal(options.headers.Authorization, 'Bearer test-token');
+    return new Response(new Blob(['contract pdf'], { type: 'application/pdf' }));
+  };
+  URL.createObjectURL = () => 'blob:contract-preview';
+
+  try {
+    const actions = contractActions({ notify: () => {} });
+    const pending = actions.openContract(42);
+    assert.deepEqual(openedWith, ['about:blank', '_blank']);
+    await pending;
+    assert.equal(previewWindow.location.href, 'blob:contract-preview');
+  } finally {
+    globalThis.fetch = previousFetch;
+    globalThis.window = previousWindow;
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+    URL.createObjectURL = previousCreateObjectURL;
+  }
 });

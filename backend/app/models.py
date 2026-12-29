@@ -2,6 +2,7 @@ from datetime import datetime, date
 from sqlalchemy import String, Integer, DateTime, Date, Boolean, ForeignKey, Text, Enum, UniqueConstraint, Float
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
+from .time_utils import utc_now_naive
 
 class User(Base):
     __tablename__ = "users"
@@ -20,7 +21,7 @@ class User(Base):
     portfolio_json: Mapped[str | None] = mapped_column(Text, nullable=True, default='[]')
     profile_photo_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class UserTag(Base):
     __tablename__ = "user_tags"
@@ -42,7 +43,7 @@ class Project(Base):
     cancellation_status: Mapped[str] = mapped_column(String(40), default="none")
     completion_due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class ProjectRequest(Base):
     __tablename__ = "project_requests"
@@ -56,7 +57,7 @@ class ProjectRequest(Base):
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="open")
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class ProjectRequestComment(Base):
     __tablename__ = "project_request_comments"
@@ -64,7 +65,7 @@ class ProjectRequestComment(Base):
     request_id: Mapped[int] = mapped_column(ForeignKey("project_requests.id", ondelete="CASCADE"), index=True)
     sender_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     body: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class RosterTeam(Base):
     __tablename__ = "roster_teams"
@@ -109,7 +110,7 @@ class EmployeeReview(Base):
     rating: Mapped[int] = mapped_column(Integer)
     service: Mapped[str] = mapped_column(String(160), default="Overall")
     comment: Mapped[str] = mapped_column(String(2000), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class Contract(Base):
     __tablename__ = "contracts"
@@ -121,14 +122,14 @@ class Contract(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(40), default="pending_admin_review")
     amendment_requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class ContractSignature(Base):
     __tablename__ = "contract_signatures"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    signed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    signed_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class Sprint(Base):
     __tablename__ = "sprints"
@@ -164,7 +165,15 @@ class Task(Base):
     ai_generated: Mapped[bool] = mapped_column(Boolean, default=False)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+
+class TaskComment(Base):
+    __tablename__ = "task_comments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class CancellationRequest(Base):
     __tablename__ = "cancellation_requests"
@@ -173,7 +182,7 @@ class CancellationRequest(Base):
     requested_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     reason: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(30), default="pending_admin_review")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class ProjectStep(Base):
     __tablename__ = "project_steps"
@@ -193,7 +202,7 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(String(500), default="")
     target: Mapped[str] = mapped_column(String(300), default="")
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class Conversation(Base):
     __tablename__ = "conversations"
@@ -201,7 +210,7 @@ class Conversation(Base):
     kind: Mapped[str] = mapped_column(String(30), default="direct")
     subject: Mapped[str] = mapped_column(String(180), default="")
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class ConversationMember(Base):
     __tablename__ = "conversation_members"
@@ -219,4 +228,4 @@ class Message(Base):
     body: Mapped[str] = mapped_column(Text)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)

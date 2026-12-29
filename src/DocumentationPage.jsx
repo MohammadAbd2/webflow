@@ -58,10 +58,6 @@ export default function DocumentationPage({ theme, toggleTheme, onSignIn }) {
           </span>
           Webflow<span className="landing-brand-suffix">Documentation</span>
         </a>
-        <nav className="landing-nav">
-          <a href="/#roles">Explore roles</a>
-          <a href="/#task-flow">Task board</a>
-        </nav>
         <div className="landing-header-actions">
           <button
             className="landing-theme-button"

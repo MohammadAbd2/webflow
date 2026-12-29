@@ -310,7 +310,6 @@ export default function LandingPage({ onSignIn, onCreateAccount, theme, toggleTh
         <Brand />
         <nav className="landing-nav" aria-label="Main navigation">
           <a href="#how-it-works">How it works</a>
-          <a href="#workspace-features">Workspace</a>
           <a href="/documentation">Documentation</a>
         </nav>
         <div className="landing-header-actions">

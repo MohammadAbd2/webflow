@@ -4,7 +4,6 @@ import { LockKeyhole } from 'lucide-react';
 
 // Choose a project and PDF for a new contract version.
 export function ContractFields({
-  role,
   projectList,
   contractProject,
   setContractProject,
@@ -13,21 +12,11 @@ export function ContractFields({
 }) {
   return (
     <>
-      {role === 'Admin' ? (
-        <ContractProjectSearch
-          projects={projectList.filter((item) => item.serverId)}
-          selected={contractProject}
-          onSelect={setContractProject}
-        />
-      ) : (
-        <div className="form-label">
-          Project<strong>{contractProject?.name || 'No project selected'}</strong>
-        </div>
-      )}
-      <label className="form-label">
-        Contract name
-        <input required name="name" placeholder="Project agreement" />
-      </label>
+      <ContractProjectSearch
+        projects={projectList.filter((item) => item.serverId)}
+        selected={contractProject}
+        onSelect={setContractProject}
+      />
       <label className="upload-drop">
         <input
           type="file"
@@ -48,8 +37,8 @@ export function ContractFields({
       <div className="form-note">
         <LockKeyhole size={16} />
         <span>
-          Uploading sends the document to the client and project team for visibility. Any edits require
-          admin approval before they take effect.
+          Choose the project this PDF belongs to. Clients may submit a proposal, but only the product
+          owner’s reviewed agreement can unlock work after both parties sign.
         </span>
       </div>
     </>

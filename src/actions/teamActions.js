@@ -4,6 +4,7 @@ import { people } from '../data/people';
 // Coordinate team proposals, invitations and approval decisions.
 export function teamActions({
   setProjectTeams,
+  setTasks,
   activeProject,
   notify,
   projects,
@@ -16,6 +17,30 @@ export function teamActions({
   setInvites,
   apiPeople,
 }) {
+  // Invite an employee to an active project team and keep the workspace roster current.
+  const addTeamMember = async (group, member) => {
+    if (!group.id || !group.projectId || !member?.id) return false;
+    try {
+      const result = await workspaceRequest(`/teams/${group.id}/invitations`, {
+        method: 'POST',
+        data: { user_ids: [member.id] },
+      });
+      const projectId = projects.find((project) => String(project.serverId) === String(group.projectId))?.id || activeProject;
+      const members = (result.team?.members || []).map((item) => item.user_id);
+      setProjectTeams((old) => ({
+        ...old,
+        [projectId]: old[projectId]?.map((team) =>
+          String(team.id) === String(group.id) ? { ...team, members } : team,
+        ),
+      }));
+      notify(result.invited ? `${member.name} was invited to ${group.name}` : `${member.name} is already on ${group.name}`);
+      return true;
+    } catch (error) {
+      notify(error.message);
+      return false;
+    }
+  };
+
   // Confirm removal and update the project’s member list.
   const removeTeamMember = async (group, member) => {
     if (!group.id || !group.projectId) return;
@@ -30,6 +55,13 @@ export function teamActions({
             : team,
         ),
       }));
+      setTasks((old) =>
+        old.map((task) =>
+          String(task.teamId) === String(group.id) && String(task.assignee) === String(member.id) && task.status !== 'Done'
+            ? { ...task, assignee: null, assigneeName: 'Unassigned', status: 'To do', completedAt: null }
+            : task,
+        ),
+      );
       notify(`${member.name} was removed from ${group.name}`);
     } catch (error) {
       notify(error.message);
@@ -91,31 +123,23 @@ export function teamActions({
     const current = projectTeams[projectId] || [];
     const selected = current[index];
     if (project?.serverId && selected?.id) {
-      const token = localStorage.getItem('stride_token');
       try {
         const endpoint =
           action === 'owner_approve'
-            ? `/api/teams/${selected.id}/review/owner`
-            : `/api/teams/${selected.id}/review`;
+            ? `/teams/${selected.id}/review/owner`
+            : `/teams/${selected.id}/review`;
         const options =
           action === 'owner_approve'
-            ? { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+            ? { method: 'POST' }
             : {
                 method: 'POST',
-                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+                data: {
                   accept: action === 'approve',
                   member_ids: (members || selected.members).map(Number),
-                }),
+                },
               };
-        const response = await fetch(endpoint, options);
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.detail || 'Team review failed');
-        const teamResponse = await fetch(`/api/projects/${project.serverId}/teams`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const rows = await teamResponse.json();
-        if (!teamResponse.ok) throw new Error(rows.detail || 'Could not refresh team status');
+        const body = await workspaceRequest(endpoint, options);
+        const rows = await workspaceRequest(`/projects/${project.serverId}/teams`);
         const fresh = rows.map((t) => ({
           ...t,
           scrumMasterId: t.scrum_master_id,
@@ -183,15 +207,11 @@ export function teamActions({
   const inviteAction = async (id, accept) => {
     const invite = invites.find((item) => item.id === id);
     if (invite?.serverId) {
-      const token = localStorage.getItem('stride_token');
       try {
-        const response = await fetch(`/api/invitations/${invite.serverId}/respond`, {
+        await workspaceRequest(`/invitations/${invite.serverId}/respond`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ accept }),
+          data: { accept },
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || 'Could not update invitation');
       } catch (error) {
         notify(error.message === 'Failed to fetch' ? 'Cannot reach the API.' : error.message);
         return;
@@ -204,19 +224,19 @@ export function teamActions({
   // Approve the project setup and update its displayed status.
   const markApproved = async (id) => {
     const p = projects.find((x) => x.id === id);
+    let serverProject;
     if (p?.serverId) {
-      const token = localStorage.getItem('stride_token');
       try {
-        const response = await fetch(`/api/admin/projects/${p.serverId}/approve`, {
+        serverProject = await workspaceRequest(`/admin/projects/${p.serverId}/approve`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
         });
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.detail || 'Project approval failed');
       } catch (error) {
         notify(error.message);
         return;
       }
+      setApiProjects((old) =>
+        old.map((item) => (item.id === serverProject.id ? { ...item, ...serverProject } : item)),
+      );
     }
     setProjects((old) =>
       old.map((x) =>
@@ -230,24 +250,26 @@ export function teamActions({
           : x,
       ),
     );
-    const proposed = projectTeams[id] || [];
-    setInvites((old) => [
-      ...old,
-      ...proposed.flatMap((t) =>
-        t.members.map((member) => ({
-          id: Date.now() + Math.random(),
-          project: p?.name || 'Project',
-          team: t.name,
-          owner: p?.owner || 'Project owner',
-          due: p?.due || 'TBD',
-          role:
-            apiPeople.find((u) => String(u.id) === String(member))?.role ||
-            people[member]?.role ||
-            'Team member',
-        })),
-      ),
-    ]);
+    if (!p?.serverId) {
+      const proposed = projectTeams[id] || [];
+      setInvites((old) => [
+        ...old,
+        ...proposed.flatMap((t) =>
+          t.members.map((member) => ({
+            id: Date.now() + Math.random(),
+            project: p?.name || 'Project',
+            team: t.name,
+            owner: p?.owner || 'Project owner',
+            due: p?.due || 'TBD',
+            role:
+              apiPeople.find((u) => String(u.id) === String(member))?.role ||
+              people[member]?.role ||
+              'Team member',
+          })),
+        ),
+      ]);
+    }
     notify('Project setup approved · team invitations sent');
   };
-  return { removeTeamMember, saveProjectTeams, reviewTeam, inviteAction, markApproved };
+  return { addTeamMember, removeTeamMember, saveProjectTeams, reviewTeam, inviteAction, markApproved };
 }

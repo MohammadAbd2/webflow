@@ -78,24 +78,26 @@ export function Modal({
       } catch {}
       return;
     }
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
+    if (!localStorage.getItem('stride_token')) return;
+    const controller = new AbortController();
+    setAvailableTeams([]);
+    setSprintOptions([]);
     setTeamsLoading(true);
-    const headers = { Authorization: `Bearer ${token}` };
     Promise.all([
-      fetch(`/api/projects/${activeProject.serverId}/teams`, { headers }),
-      fetch(`/api/projects/${activeProject.serverId}/sprints`, { headers }),
+      workspaceRequest(`/projects/${activeProject.serverId}/teams`, { signal: controller.signal }),
+      workspaceRequest(`/projects/${activeProject.serverId}/sprints`, { signal: controller.signal }),
     ])
-      .then(async ([teamsResponse, sprintsResponse]) => {
-        const [teams, sprints] = await Promise.all([
-          teamsResponse.ok ? teamsResponse.json() : [],
-          sprintsResponse.ok ? sprintsResponse.json() : [],
-        ]);
+      .then(([teams, sprints]) => {
         setAvailableTeams(teams);
         setSprintOptions(sprints);
       })
-      .catch(() => {})
-      .finally(() => setTeamsLoading(false));
+      .catch((error) => {
+        if (!controller.signal.aborted) notify(error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTeamsLoading(false);
+      });
+    return () => controller.abort();
   }, [type, activeProject?.id, activeProject?.serverId]);
   const isTask = type === 'task',
     isAi = type === 'ai',
@@ -116,7 +118,7 @@ export function Modal({
             ? 'Request project cancellation'
             : isContract
               ? 'Upload a contract'
-              : 'Generate tasks with AI';
+              : 'Draft tasks from scope';
   const showProposal = isTeams || (isProject && step === 2);
   useEffect(() => {
     if (!showProposal || !authUser) return;
@@ -328,16 +330,11 @@ export function Modal({
       if (activeProject?.serverId && authUser) {
         setBusy(true);
         try {
-          const token = localStorage.getItem('stride_token');
-          const params = new URLSearchParams({ scope });
-          const response = await fetch(
-            `/api/projects/${activeProject.serverId}/tasks/generate?${params}`,
-            { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
+          const result = await workspaceRequest(
+            `/projects/${activeProject.serverId}/tasks/generate`,
+            { method: 'POST', data: { scope } },
           );
-          const body = await response.json();
-          if (!response.ok)
-            throw new Error(body.detail || 'Task generation is unavailable for this project');
-          drafts = body.drafts || [];
+          drafts = result.drafts || [];
         } catch (error) {
           setBusy(false);
           notify(
@@ -355,8 +352,9 @@ export function Modal({
           .slice(0, 12)
           .map((title) => ({
             title,
-            description: 'Drafted from the project scope. Review and refine before delivery.',
-            ai_generated: true,
+            description: 'Local scope draft. Review and refine before delivery.',
+            ai_generated: false,
+            source: 'local',
           }));
       }
       if (!drafts.length) {
@@ -378,10 +376,10 @@ export function Modal({
           complexity: index < 2 ? 'Complex' : 'Standard',
           points: index < 2 ? 5 : 3,
           description:
-            draft.description || 'Drafted from the project scope. Review and refine before delivery.',
+            draft.description || 'Local scope draft. Review and refine before delivery.',
           due: 'TBD',
           sprintId: chosenSprint || '',
-          aiGenerated: true,
+          aiGenerated: Boolean(draft.ai_generated),
           batch: true,
         });
         if (saved === false) {
@@ -419,7 +417,7 @@ export function Modal({
                         ? 'REQUEST REVIEW'
                         : isContract
                           ? 'CONTRACTS & APPROVAL'
-                          : 'ASSISTED PLANNING'}
+                          : 'LOCAL SCOPE DRAFTS'}
             </span>
             <h2>{title}</h2>
             <p>
@@ -437,7 +435,13 @@ export function Modal({
                       ? 'Add, rename, reorder, or remove steps to fit this project.'
                       : isCancel
                         ? 'Tell the admin why you need to cancel. Your project stays active until the request is reviewed.'
-                        : 'Upload a PDF for the client and team to review.'}
+                        : isContract
+                          ? role === 'Client'
+                            ? 'You may upload a proposed PDF, but the project owner will send the agreement required to start work.'
+                            : role === 'Employee'
+                              ? 'Send this project’s agreement to the client for admin review and signatures.'
+                              : 'Upload the agreement for this specific project for review and signatures.'
+                          : 'Create local task suggestions from project deliverables. Review them before work starts.'}
             </p>
           </div>
           <button className="icon-plain" onClick={close}>
@@ -483,7 +487,6 @@ export function Modal({
           )}
           {isContract && (
             <ContractFields
-              role={role}
               projectList={projectList}
               contractProject={contractProject}
               setContractProject={setContractProject}
@@ -559,7 +562,7 @@ export function Modal({
                 </>
               ) : isContract ? (
                 <>
-                  <Paperclip size={15} /> Upload for review
+                  <Paperclip size={15} /> {role === 'Employee' ? 'Send for review' : 'Upload for review'}
                 </>
               ) : isTeams ? (
                 <>

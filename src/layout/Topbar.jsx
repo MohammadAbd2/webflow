@@ -12,6 +12,7 @@ export function Topbar({
   navigateNotification,
   authUser,
   setModal,
+  onNotificationsChange,
 }) {
   return (
     <header className="topbar">
@@ -40,7 +41,11 @@ export function Topbar({
         >
           {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
         </button>
-        <NotificationCenter onNavigate={navigateNotification} authUser={authUser} />
+        <NotificationCenter
+          onNavigate={navigateNotification}
+          authUser={authUser}
+          onNotificationsChange={onNotificationsChange}
+        />
         <button
           className="account-avatar"
           title={authUser ? 'Account and sign out' : 'Sign in'}

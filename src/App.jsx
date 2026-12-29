@@ -51,13 +51,20 @@ function App() {
   const [projectTeams, setProjectTeams] = useStoredState('webflow_project_teams', {});
   const [tasks, setTasks] = useStoredState('webflow_tasks', seedTasks);
   const [contractFiles, setContractFiles] = useState([]);
+  const [contractProjectId, setContractProjectId] = useState(null);
+  const [notificationItems, setNotificationItems] = useState([]);
   const [cancellationRequests, setCancellationRequests] = useState([]);
   const [apiRequests, setApiRequests] = useState([]);
   const [apiProjects, setApiProjects] = useState([]);
   const [apiPeople, setApiPeople] = useState([]);
+  const [accountTotals, setAccountTotals] = useState(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(() => Boolean(authUser));
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [workspaceReloadKey, setWorkspaceReloadKey] = useState(0);
   const [modal, setModal] = useState('');
   const [notice, setNotice] = useState('');
   const [selectedTask, setSelectedTask] = useState(null);
+  const [messageTargetId, setMessageTargetId] = useState(null);
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('webflow_theme') || 'dark');
   const [mobileNav, setMobileNav] = useState(false);
@@ -80,6 +87,8 @@ function App() {
       role: 'Frontend developer',
     },
   ]);
+  const [invitationsLoading, setInvitationsLoading] = useState(false);
+  const [invitationsError, setInvitationsError] = useState('');
   const [seenApprovalKeys, setSeenApprovalKeys] = useState([]);
   // Apply the theme to the whole page and remember it for the next visit.
   useEffect(() => {
@@ -113,14 +122,32 @@ function App() {
     setNotice(message);
     setTimeout(() => setNotice(''), 2800);
   };
+  const clearWorkspaceState = () => {
+    setApiPeople([]);
+    setAccountTotals(null);
+    setApiProjects([]);
+    setApiRequests([]);
+    setProjectTeams({});
+    setTasks([]);
+    setContractFiles([]);
+    setCancellationRequests([]);
+    setInvites([]);
+    setSelectedTask(null);
+  };
   useWorkspaceSync({
     authUser,
     setApiPeople,
+    setAccountTotals,
     setApiProjects,
+    setWorkspaceLoading,
+    setWorkspaceError,
+    workspaceReloadKey,
     setApiRequests,
     setAuthUser,
     view,
     setInvites,
+    setInvitationsLoading,
+    setInvitationsError,
     notify,
     apiProjects,
     setContractFiles,
@@ -157,9 +184,7 @@ function App() {
     role === 'Admin'
       ? [
           ...apiProjects
-            .filter((item) =>
-              ['pending_admin_review', 'pending_team_review'].includes(item.setup_status),
-            )
+            .filter((item) => item.setup_status === 'pending_admin_review')
             .map((item) => `project:${item.id}`),
           ...contractFiles
             .filter((item) => ['pending_admin_review', 'amendment_requested'].includes(item.status))
@@ -169,6 +194,19 @@ function App() {
       : [];
   const approvalCount = approvalKeys.length;
   const unreadApprovalCount = approvalKeys.filter((key) => !seenApprovalKeys.includes(key)).length;
+  const unreadContractNotifications = notificationItems.filter(
+    (item) => item.kind === 'contract' && !item.read,
+  );
+  const unreadContractProjectIds = new Set(
+    unreadContractNotifications
+      .map((item) => {
+        const projectId = item.target?.match(/^\/projects\/(\d+)/)?.[1];
+        if (projectId) return projectId;
+        const contractId = item.target?.match(/^\/admin\/contracts\/(\d+)/)?.[1];
+        return contractFiles.find((contract) => String(contract.id) === contractId)?.project_id;
+      })
+      .filter(Boolean),
+  );
   const allVisibleTasks = tasks.filter(
     (t) =>
       t.project === activeProject &&
@@ -181,6 +219,21 @@ function App() {
       (!authUser || String(task.assignee) === String(authUser.id)) &&
       (authUser ? !!task.serverId : task.project === activeProject),
   );
+  const selectedTaskProject = projects.find((item) => item.id === selectedTask?.project);
+  const selectedTaskTeams = projectTeams[selectedTask?.project] || [];
+  const canManageSelectedTask =
+    !authUser ||
+    authUser.role === 'admin' ||
+    (authUser.role === 'employee' &&
+      ((String(selectedTaskProject?.ownerUserId) === String(authUser.id) &&
+        authUser.tags?.includes('product_owner')) ||
+        (authUser.tags?.includes('scrum_master') &&
+          selectedTaskTeams.some(
+            (team) => String(team.scrumMasterId ?? team.lead) === String(authUser.id),
+          ))));
+  const canEditSelectedTask =
+    canManageSelectedTask ||
+    (authUser?.role === 'employee' && String(selectedTask?.assignee) === String(authUser.id));
 
   // Change screens and record which approvals the administrator has seen.
   const switchView = (v) => {
@@ -195,23 +248,81 @@ function App() {
       localStorage.setItem(key, JSON.stringify(seen));
       setSeenApprovalKeys(seen);
     }
+    if (v === 'Contracts') setContractProjectId(null);
     setView(v);
     setMobileNav(false);
     setSelectedTask(null);
     if (v === 'My tasks' && role === 'Employee') setActiveProject(null);
   };
 
+  // Open the contract list with the selected project's contracts only.
+  const openProjectContracts = (projectId) => {
+    const selectedProject = projects.find((item) => String(item.serverId) === String(projectId));
+    if (selectedProject) setActiveProject(selectedProject.id);
+    else setActiveProject(`api-project-${projectId}`);
+    setContractProjectId(projectId);
+    setView('Contracts');
+    setMobileNav(false);
+    setSelectedTask(null);
+  };
+
   // Open the linked project or switch to the named workspace screen.
   const navigateNotification = (target) => {
-    const projectId = target.match(/^\/projects\/(\d+)$/)?.[1];
+    const messageId = target.match(/^\/messages\/(\d+)$/)?.[1];
+    if (messageId) {
+      setMessageTargetId(Number(messageId));
+      switchView('Messages');
+      return;
+    }
+    if (target === '/project-requests') {
+      switchView('Client requests');
+      return;
+    }
+    if (target === '/invitations') {
+      switchView('Invitations');
+      return;
+    }
+    if (target === '/roster-teams') {
+      switchView('Teams');
+      return;
+    }
+    if (target === '/team-review') {
+      switchView('Team review');
+      return;
+    }
+    if (target.startsWith('/admin/')) {
+      const contractId = target.match(/^\/admin\/contracts\/(\d+)/)?.[1];
+      const contract = contractFiles.find((item) => String(item.id) === contractId);
+      if (contract?.project_id) {
+        openProjectContracts(contract.project_id);
+        return;
+      }
+      switchView(target.includes('/contracts/') ? 'Contracts' : 'Approvals');
+      return;
+    }
+    const projectMatch = target.match(/^\/projects\/(\d+)(?:\/.*)?$/);
+    const projectId = projectMatch?.[1];
     if (projectId) {
-      setActiveProject(`api-project-${projectId}`);
+      if (target.includes('/contracts')) {
+        openProjectContracts(projectId);
+        return;
+      }
+      const selectedProject = projects.find((item) => String(item.serverId) === projectId);
+      setActiveProject(selectedProject?.id || `api-project-${projectId}`);
       switchView('Project workspace');
       return;
     }
-    switchView(target);
+    switchView(target.startsWith('/') ? 'Overview' : target);
   };
-  const { saveTaskPosition, changeTaskStatus, updateTask, saveTaskWorkflow, addTask } = useTaskActions({
+  const {
+    saveTaskPosition,
+    changeTaskStatus,
+    updateTask,
+    saveTaskWorkflow,
+    addTask,
+    deleteTask,
+    duplicateTask,
+  } = useTaskActions({
     notify,
     authUser,
     apiPeople,
@@ -237,6 +348,7 @@ function App() {
     reviewCancellation,
     uploadContract,
     removeTeamMember,
+    addTeamMember,
     saveProjectTeams,
     reviewTeam,
     inviteAction,
@@ -254,6 +366,7 @@ function App() {
     },
     teamOptions: {
       setProjectTeams,
+      setTasks,
       activeProject,
       notify,
       projects,
@@ -309,8 +422,21 @@ function App() {
         setModal('');
         switchView('Settings');
       }}
-      onLogin={(user) => signIn(user, { notify, switchView, setModal })}
-      onLogout={() => signOut({ notify, setModal, setView })}
+      onLogin={(user) => {
+        setWorkspaceLoading(true);
+        setWorkspaceError('');
+        clearWorkspaceState();
+        setProjects([]);
+        signIn(user, { notify, switchView, setModal });
+      }}
+      onLogout={() => {
+        signOut({ notify, setModal, setView });
+        clearWorkspaceState();
+        setProjects(seedProjects);
+        setTasks(seedTasks);
+        setWorkspaceLoading(false);
+        setWorkspaceError('');
+      }}
     />
   );
   if (location.pathname === '/documentation')
@@ -341,6 +467,12 @@ function App() {
         {loginDialog}
       </>
     );
+  if (workspaceLoading)
+    return (
+      <main className={`app-shell ${theme === 'dark' ? 'dark-theme' : ''}`}>
+        <p className="activity-empty" role="status">Loading your secure workspace…</p>
+      </main>
+    );
   return (
     <div className={`app-shell ${theme === 'dark' ? 'dark-theme' : ''}`}>
       <Sidebar
@@ -354,6 +486,7 @@ function App() {
         view={view}
         switchView={switchView}
         unreadApprovalCount={unreadApprovalCount}
+        unreadContractCount={unreadContractNotifications.length}
         invites={invites}
       />{' '}
       {mobileNav && <button className="mobile-scrim" onClick={() => setMobileNav(false)} />}
@@ -367,8 +500,23 @@ function App() {
           navigateNotification={navigateNotification}
           authUser={authUser}
           setModal={setModal}
+          onNotificationsChange={setNotificationItems}
         />{' '}
         <div className="page-content">
+          {workspaceLoading && !projects.length && (
+            <p className="activity-empty" role="status">Loading your workspace…</p>
+          )}
+          {workspaceError && (
+            <div className="auth-error" role="alert">
+              {workspaceError}{' '}
+              <button
+                className="text-button"
+                onClick={() => setWorkspaceReloadKey((current) => current + 1)}
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {view === 'Overview' && (
             <>
               <Welcome
@@ -380,7 +528,9 @@ function App() {
               {role === 'Client' ? (
                 <ClientOverview
                   projects={projects}
-                  tasks={allVisibleTasks}
+                  projectTeams={projectTeams}
+                  apiPeople={apiPeople}
+                  tasks={authUser ? tasks.filter((task) => task.serverId) : allVisibleTasks}
                   setActiveProject={setActiveProject}
                   setView={switchView}
                   setModal={setModal}
@@ -389,6 +539,8 @@ function App() {
                 <EmployeeOverview
                   invites={invites}
                   inviteAction={inviteAction}
+                  invitationsLoading={invitationsLoading}
+                  invitationsError={invitationsError}
                   tasks={myTasks}
                   setView={switchView}
                   setSelectedTask={setSelectedTask}
@@ -399,8 +551,11 @@ function App() {
                   switchView={switchView}
                   projects={projects}
                   apiPeople={apiPeople}
+                  accountTotals={accountTotals}
                   approvalCount={approvalCount}
                   authUser={authUser}
+                  workspaceLoading={workspaceLoading}
+                  workspaceError={workspaceError}
                   tasks={tasks}
                   setActiveProject={setActiveProject}
                   canStartProject={canStartProject}
@@ -425,13 +580,16 @@ function App() {
               saveTaskPosition={saveTaskPosition}
               saveTaskWorkflow={saveTaskWorkflow}
               removeTeamMember={removeTeamMember}
+              addTeamMember={addTeamMember}
+              UserSearchPicker={UserSearchPicker}
+              hasContractNotification={unreadContractProjectIds.has(String(project.serverId))}
               projectContracts={contractFiles.filter(
                 (contract) => String(contract.project_id) === String(project.serverId),
               )}
               tasks={allVisibleTasks}
               workflowTasks={tasks.filter((task) => task.project === activeProject)}
               teamGroups={workspaceTeams}
-              setView={switchView}
+              setView={() => openProjectContracts(project.serverId)}
               setModal={setModal}
               setSelectedTask={setSelectedTask}
               notify={notify}
@@ -442,6 +600,8 @@ function App() {
               role={role}
               canStartProject={canStartProject}
               projects={projects}
+              projectTeams={projectTeams}
+              apiPeople={apiPeople}
               setActiveProject={setActiveProject}
               setView={switchView}
               setModal={setModal}
@@ -462,6 +622,7 @@ function App() {
               reviewCancellation={reviewCancellation}
               contracts={contractFiles}
               reviewContract={reviewContract}
+              openContract={openContract}
               live={!!authUser}
             />
           )}
@@ -499,6 +660,8 @@ function App() {
             <EmployeeOverview
               invites={invites}
               inviteAction={inviteAction}
+              invitationsLoading={invitationsLoading}
+              invitationsError={invitationsError}
               tasks={myTasks}
               setView={switchView}
               authUser={authUser}
@@ -525,6 +688,21 @@ function App() {
             <Contracts
               projects={projects}
               contracts={contractFiles}
+              activeProjectId={contractProjectId}
+              setActiveProject={(projectId) => {
+                const selectedProject = projects.find((item) => String(item.id) === String(projectId));
+                setActiveProject(projectId);
+                setContractProjectId(selectedProject?.serverId ?? null);
+              }}
+              setContractProjectId={setContractProjectId}
+              onBackToProject={() => switchView('Project workspace')}
+              onContractUpdated={(updated) =>
+                setContractFiles((current) =>
+                  current.map((contract) =>
+                    String(contract.id) === String(updated.id) ? { ...contract, ...updated } : contract,
+                  ),
+                )
+              }
               setModal={setModal}
               notify={notify}
               role={role}
@@ -588,7 +766,12 @@ function App() {
           {view === 'Reports' && <AdminReports />}
           {view === 'Messages' &&
             (authUser ? (
-              <Messages key={authUser.id} authUser={authUser} notify={notify} />
+              <Messages
+                key={authUser.id}
+                authUser={authUser}
+                notify={notify}
+                initialConversationId={messageTargetId}
+              />
             ) : (
               <div className="panel settings-content guest-messages">
                 <EmptyState
@@ -654,6 +837,7 @@ function App() {
       )}
       {selectedTask && (
         <TaskDetail
+          key={selectedTask.id}
           task={selectedTask}
           close={() => setSelectedTask(null)}
           setTasks={setTasks}
@@ -661,14 +845,13 @@ function App() {
           notify={notify}
           changeStatus={changeTaskStatus}
           updateTask={updateTask}
+          duplicateTask={duplicateTask}
+          deleteTask={deleteTask}
+          authUser={authUser}
           apiPeople={apiPeople}
           availableTeams={projectTeams[selectedTask.project] || []}
-          canEdit={
-            authUser?.role === 'admin' ||
-            (authUser?.role === 'employee' &&
-              (authUser.tags?.some((tag) => ['product_owner', 'scrum_master'].includes(tag)) ||
-                String(selectedTask.assignee) === String(authUser.id)))
-          }
+          canEdit={canEditSelectedTask}
+          canManage={canManageSelectedTask}
         />
       )}
       {notice && (

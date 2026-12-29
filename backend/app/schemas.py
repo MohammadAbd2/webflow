@@ -144,6 +144,12 @@ class TaskUpdateIn(BaseModel):
     team_id: int | None = None
     assignee_id: int | None = None
 
+class TaskCommentIn(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+
+class TaskDraftIn(BaseModel):
+    scope: str = Field(min_length=1, max_length=12000)
+
 class TaskWorkflowIn(BaseModel):
     project_step_id: int | None = None
     trigger_task_ids: list[int] = Field(default_factory=list, max_length=50)

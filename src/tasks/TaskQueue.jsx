@@ -181,7 +181,7 @@ export function TaskQueue({
           <p>Complex tasks go to experienced teammates. Each person gets one active task at a time.</p>
         </div>
         <button className="secondary-button" disabled={!project} onClick={() => setModal('ai')}>
-          <Sparkles size={15} /> Generate tasks with AI
+          <Sparkles size={15} /> Draft tasks from scope
         </button>
       </div>
       <div className="panel queue-panel">

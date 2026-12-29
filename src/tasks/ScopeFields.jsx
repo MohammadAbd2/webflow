@@ -36,8 +36,8 @@ export function ScopeFields({ selectedTeamId, setSelectedTeamId, availableTeams,
       <div className="form-note">
         <Sparkles size={16} />
         <span>
-          Webflow drafts tasks from the scope and sends them to the selected backlog or sprint plan.
-          Review each task before work starts.
+          A configured provider can draft tasks from the scope; otherwise Webflow creates local
+          suggestions. Review every draft before adding it to a backlog or sprint plan.
         </span>
       </div>
     </>

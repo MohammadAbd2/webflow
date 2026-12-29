@@ -1,11 +1,17 @@
 import EmptyState from '../components/EmptyState';
 import { useEffect, useState } from 'react';
-import { FileText, Filter, LockKeyhole, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, FileText, Filter, LockKeyhole, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Display project contracts and their review or signature actions.
 export function Contracts({
   projects,
   contracts = [],
+  activeProjectId,
+  setActiveProject,
+  setContractProjectId,
+  onBackToProject,
+  onContractUpdated,
   setModal,
   notify,
   openContract,
@@ -26,9 +32,21 @@ export function Contracts({
       (!reviewOnly ||
         ['pending_admin_review', 'amendment_requested', 'changes_requested'].includes(contract.status)),
   );
+  const projectContracts =
+    live && activeProjectId != null
+      ? filtered.filter((contract) => String(contract.project_id) === String(activeProjectId))
+      : filtered;
+  const selectedProject =
+    activeProjectId == null
+      ? undefined
+      : projects.find((project) => String(project.serverId) === String(activeProjectId));
 
   // Identify contract versions awaiting a review or amendment.
   const pending = (status) => status === 'pending_admin_review' || status === 'amendment_requested';
+  const canUploadContract =
+    role === 'Admin' ||
+    (role === 'Client' && projects.length > 0) ||
+    (role === 'Employee' && projects.some((project) => String(project.ownerUserId) === String(authUser?.id)));
   useEffect(() => {
     if (!live || role !== 'Admin') {
       setLocalContracts(contracts);
@@ -43,17 +61,11 @@ export function Contracts({
       return;
     }
     let active = true;
-    const token = localStorage.getItem('stride_token');
     Promise.all(
       projects
         .filter((project) => project.serverId)
         .map(async (project) => {
-          const response = await fetch(`/api/projects/${project.serverId}/contracts`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          const rows = await response.json();
-          if (!response.ok)
-            throw new Error(rows.detail || `Could not load contracts for ${project.name}`);
+          const rows = await workspaceRequest(`/projects/${project.serverId}/contracts`);
           return rows.map((contract) => ({
             ...contract,
             project_id: project.serverId,
@@ -93,16 +105,10 @@ export function Contracts({
     if (signatureDrafts[contract.id]?.includes(contract.project_client_id)) signedBy.push('client');
     if (signatureDrafts[contract.id]?.includes(contract.project_owner_id)) signedBy.push('owner');
     try {
-      const response = await fetch(`/api/admin/contracts/${contract.id}/signatures`, {
+      const result = await workspaceRequest(`/admin/contracts/${contract.id}/signatures`, {
         method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('stride_token')}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ signed_by: signedBy }),
+        data: { signed_by: signedBy },
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Could not update contract signatures');
       setSignatureDrafts((old) => ({
         ...old,
         [contract.id]: result.signatures.map((signature) => signature.user_id),
@@ -114,6 +120,7 @@ export function Contracts({
             : item,
         ),
       );
+      onContractUpdated?.({ id: contract.id, status: result.status, signatures: result.signatures });
       notify('Contract signatures updated by admin');
     } catch (error) {
       notify(error.message);
@@ -129,12 +136,7 @@ export function Contracts({
     )
       return;
     try {
-      const response = await fetch(`/api/admin/contracts/${contract.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${localStorage.getItem('stride_token')}` },
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Could not delete contract');
+      const result = await workspaceRequest(`/admin/contracts/${contract.id}`, { method: 'DELETE' });
       setRemoved((old) => [...old, result.id]);
       notify('Contract deleted');
     } catch (error) {
@@ -156,25 +158,32 @@ export function Contracts({
     <>
       <div className="welcome-row">
         <div>
+          {selectedProject && onBackToProject && (
+            <button type="button" className="text-button contract-back-button" onClick={onBackToProject}>
+              <ArrowLeft size={15} /> Back to {selectedProject.name}
+            </button>
+          )}
           <div className="eyebrow">
             <span className="eyebrow-dot" /> PROJECT PAPERWORK
           </div>
           <h1>Contracts</h1>
-          <p className="lead">One shared place for the scope, signatures, and change requests.</p>
+          <p className="lead">Every project has its own agreement and signature trail.</p>
         </div>
-        <button className="primary-button" onClick={() => setModal('contract')}>
-          <Plus size={16} /> Upload contract
-        </button>
+        {canUploadContract && (
+          <button className="primary-button" onClick={() => setModal('contract')}>
+            <Plus size={16} /> {role === 'Employee' ? 'Send project contract' : role === 'Client' ? 'Upload optional contract' : 'Upload contract'}
+          </button>
+        )}
       </div>
       <div className="contract-callout">
         <span>
           <LockKeyhole size={17} />
         </span>
         <div>
-          <b>Every project needs an approved contract before work begins.</b>
+          <b>The product owner must send an agreement signed by both parties before work begins.</b>
           <p>
-            Clients and employees can propose edits. An admin reviews all changes before the contract
-            updates.
+            A client may upload a proposed PDF, but it does not replace the owner’s agreement. Admin
+            approval is followed by separate client and product-owner signatures.
           </p>
         </div>
       </div>
@@ -182,19 +191,57 @@ export function Contracts({
         <div className="panel-heading">
           <div>
             <h2>Project contracts</h2>
-            <p>Visible to the client, project owner, and assigned team.</p>
+            <p>
+              {selectedProject
+                ? `Agreements for ${selectedProject.name}, visible to the client, project owner, and assigned team.`
+                : 'Visible to the client, project owner, and assigned team.'}
+            </p>
           </div>
-          <button
-            className="secondary-button"
-            aria-pressed={reviewOnly}
-            onClick={() => setReviewOnly(!reviewOnly)}
-          >
-            <Filter size={15} />
-            {reviewOnly ? 'Review only' : 'All status'}
-          </button>
+          <div className="contract-list-actions">
+            {live && projects.length > 1 && (
+              <select
+                aria-label="Select project contracts"
+                value={activeProjectId ?? ''}
+                onChange={(event) => {
+                  if (!event.target.value) {
+                    setContractProjectId(null);
+                    return;
+                  }
+                  const selected = projects.find(
+                    (project) => String(project.serverId) === event.target.value,
+                  );
+                  if (selected) {
+                    setActiveProject(selected.id);
+                    setContractProjectId(selected.serverId);
+                  }
+                }}
+              >
+                <option value="">All projects</option>
+                {projects.map((project) => (
+                  <option key={project.id} value={project.serverId}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              className="secondary-button"
+              aria-pressed={reviewOnly}
+              onClick={() => setReviewOnly(!reviewOnly)}
+            >
+              <Filter size={15} />
+              {reviewOnly ? 'Review only' : 'All status'}
+            </button>
+          </div>
         </div>
-        {filtered.map((contract) => {
+        {projectContracts.map((contract) => {
           const signed = signatureDrafts[contract.id] || [];
+          const submittedBy =
+            contract.uploaded_by === contract.project_owner_id
+              ? 'Product owner agreement'
+              : contract.uploaded_by === contract.project_client_id
+                ? 'Client proposal'
+                : 'Admin submission';
           const canSign =
             (authUser?.role === 'client' && authUser.id === contract.project_client_id) ||
             (authUser?.role === 'employee' && authUser.id === contract.project_owner_id);
@@ -209,7 +256,7 @@ export function Contracts({
                   {contract.version}
                 </b>
                 <small>
-                  Uploaded{' '}
+                  {submittedBy} · Uploaded{' '}
                   {contract.created_at ? new Date(contract.created_at).toLocaleDateString() : '—'} ·{' '}
                   {contract.signatures?.length || 0} signatures
                 </small>
@@ -292,12 +339,14 @@ export function Contracts({
             </article>
           );
         })}
-        {!filtered.length &&
+        {!projectContracts.length &&
           (live ? (
             <EmptyState
               icon={FileText}
-              title="No contracts found"
-              text="Uploaded agreements for your projects will appear here."
+              title={selectedProject ? 'No contracts for this project yet' : 'No contracts found'}
+              text={selectedProject
+                ? 'A client proposal is optional. The product owner must send an agreement, and both parties must sign before work can start.'
+                : 'Uploaded agreements for your projects will appear here.'}
             />
           ) : (
             projects.map((project) => (

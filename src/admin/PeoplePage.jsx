@@ -1,6 +1,7 @@
 import Avatar from '../components/Avatar';
 import { useEffect, useState } from 'react';
 import { Mail, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Let administrators find and manage workspace accounts.
 export function PeoplePage({ setView, notify }) {
@@ -18,8 +19,6 @@ export function PeoplePage({ setView, notify }) {
   const [messages, setMessages] = useState({});
   const [messageOpen, setMessageOpen] = useState(null);
   const [busy, setBusy] = useState(false);
-  const token = localStorage.getItem('stride_token');
-  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   useEffect(() => {
     let active = true;
     const timer = setTimeout(async () => {
@@ -32,19 +31,11 @@ export function PeoplePage({ setView, notify }) {
           include_total: 'true',
         });
         if (roleFilter) params.set('role', roleFilter);
-        const [userResponse, tagResponse, reviewResponse] = await Promise.all([
-          fetch(`/api/admin/users?${params}`, { headers }),
-          fetch('/api/admin/tags', { headers }),
-          fetch('/api/admin/reviews', { headers }),
-        ]);
         const [userRows, tagRows, reviewRows] = await Promise.all([
-          userResponse.json(),
-          tagResponse.json(),
-          reviewResponse.json(),
+          workspaceRequest(`/admin/users?${params}`),
+          workspaceRequest('/admin/tags'),
+          workspaceRequest('/admin/reviews'),
         ]);
-        if (!userResponse.ok) throw new Error(userRows.detail || 'Could not load accounts');
-        if (!tagResponse.ok) throw new Error(tagRows.detail || 'Could not load tags');
-        if (!reviewResponse.ok) throw new Error(reviewRows.detail || 'Could not load reviews');
         if (active) {
           setUsers(userRows.items);
           setTotal(userRows.total);
@@ -71,27 +62,15 @@ export function PeoplePage({ setView, notify }) {
       clearTimeout(timer);
     };
   }, [query, roleFilter, page]);
-  // Read the server response and surface any account management error.
-  const json = async (response) => {
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.detail || 'The change could not be saved');
-    return body;
-  };
   // Save the skills and responsibilities assigned to a user.
   const updateTags = async (user, key, checked) => {
     const next = checked
       ? [...new Set([...(user.tags || []), key])]
       : user.tags.filter((tag) => tag !== key);
     try {
-      const result = await json(
-        await fetch(`/api/users/${user.id}/tags`, {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify(next),
-        }),
-      );
+      const result = await workspaceRequest(`/users/${user.id}/tags`, { method: 'PATCH', data: next });
       setUsers((old) => old.map((item) => (item.id === user.id ? result : item)));
-      const tagRows = await json(await fetch('/api/admin/tags', { headers }));
+      const tagRows = await workspaceRequest('/admin/tags');
       setTags(tagRows);
       notify('User tags updated');
     } catch (error) {
@@ -101,16 +80,13 @@ export function PeoplePage({ setView, notify }) {
   // Change the account’s workspace role.
   const updateRole = async (user, role) => {
     try {
-      const result = await json(
-        await fetch(`/api/admin/users/${user.id}/role`, {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify({ role }),
-        }),
-      );
+      const result = await workspaceRequest(`/admin/users/${user.id}/role`, {
+        method: 'PATCH',
+        data: { role },
+      });
       setUsers((old) => old.map((item) => (item.id === user.id ? result : item)));
       window.dispatchEvent(new Event('webflow:accounts-changed'));
-      const tagRows = await json(await fetch('/api/admin/tags', { headers }));
+      const tagRows = await workspaceRequest('/admin/tags');
       setTags(tagRows);
       notify('Account type updated');
     } catch (error) {
@@ -120,13 +96,10 @@ export function PeoplePage({ setView, notify }) {
   // Activate or deactivate the selected account.
   const updateStatus = async (user, active) => {
     try {
-      await json(
-        await fetch(`/api/admin/users/${user.id}/status`, {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify({ active }),
-        }),
-      );
+      await workspaceRequest(`/admin/users/${user.id}/status`, {
+        method: 'PATCH',
+        data: { active },
+      });
       setUsers((old) => old.map((item) => (item.id === user.id ? { ...item, active } : item)));
       notify(active ? 'Account activated' : 'Account suspended');
     } catch (error) {
@@ -138,13 +111,10 @@ export function PeoplePage({ setView, notify }) {
     event.preventDefault();
     if (!newTag.trim()) return;
     try {
-      const tag = await json(
-        await fetch('/api/admin/tags', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ name: newTag.trim() }),
-        }),
-      );
+      const tag = await workspaceRequest('/admin/tags', {
+        method: 'POST',
+        data: { name: newTag.trim() },
+      });
       setTags((old) => [...old, tag].sort((a, b) => a.name.localeCompare(b.name)));
       setTagDrafts((old) => ({ ...old, [tag.id]: tag.name }));
       setNewTag('');
@@ -156,13 +126,10 @@ export function PeoplePage({ setView, notify }) {
   // Save edits to an existing employee tag.
   const saveTag = async (tag) => {
     try {
-      const updated = await json(
-        await fetch(`/api/admin/tags/${tag.id}`, {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify({ name: tagDrafts[tag.id] || tag.name }),
-        }),
-      );
+      const updated = await workspaceRequest(`/admin/tags/${tag.id}`, {
+        method: 'PATCH',
+        data: { name: tagDrafts[tag.id] || tag.name },
+      });
       setTags((old) => old.map((item) => (item.id === tag.id ? { ...item, ...updated } : item)));
       setUsers((old) =>
         old.map((user) => ({
@@ -179,7 +146,7 @@ export function PeoplePage({ setView, notify }) {
   const deleteTag = async (tag) => {
     if (!window.confirm(`Delete “${tag.name}” and remove it from assigned users?`)) return;
     try {
-      await json(await fetch(`/api/admin/tags/${tag.id}`, { method: 'DELETE', headers }));
+      await workspaceRequest(`/admin/tags/${tag.id}`, { method: 'DELETE' });
       setTags((old) => old.filter((item) => item.id !== tag.id));
       setUsers((old) =>
         old.map((user) => ({ ...user, tags: user.tags.filter((key) => key !== tag.key) })),
@@ -193,13 +160,10 @@ export function PeoplePage({ setView, notify }) {
   const saveReview = async (review) => {
     const draft = reviewDrafts[review.id] || review;
     try {
-      const updated = await json(
-        await fetch(`/api/admin/reviews/${review.id}`, {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify(draft),
-        }),
-      );
+      const updated = await workspaceRequest(`/admin/reviews/${review.id}`, {
+        method: 'PATCH',
+        data: draft,
+      });
       setReviews((old) => old.map((item) => (item.id === review.id ? { ...item, ...updated } : item)));
       notify('Review updated');
     } catch (error) {
@@ -210,7 +174,7 @@ export function PeoplePage({ setView, notify }) {
   const deleteReview = async (review) => {
     if (!window.confirm(`Delete the review for ${review.employee_name}?`)) return;
     try {
-      await json(await fetch(`/api/admin/reviews/${review.id}`, { method: 'DELETE', headers }));
+      await workspaceRequest(`/admin/reviews/${review.id}`, { method: 'DELETE' });
       setReviews((old) => old.filter((item) => item.id !== review.id));
       notify('Review removed');
     } catch (error) {
@@ -222,17 +186,14 @@ export function PeoplePage({ setView, notify }) {
     const body = (messages[user.id] || '').trim();
     if (!body) return;
     try {
-      await json(
-        await fetch('/api/messages/conversations', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
+      await workspaceRequest('/messages/conversations', {
+        method: 'POST',
+        data: {
             recipient_id: user.id,
             subject: 'Message from Webflow administration',
             first_message: body,
-          }),
-        }),
-      );
+        },
+      });
       setMessageOpen(null);
       setMessages((old) => ({ ...old, [user.id]: '' }));
       setView('Messages');

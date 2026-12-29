@@ -2,11 +2,21 @@ import EmptyState from '../components/EmptyState';
 import Avatar from '../components/Avatar';
 import { useState } from 'react';
 import { people } from '../data/people';
-import { ChevronDown, ChevronRight, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Users } from 'lucide-react';
 
 // List project teams and expose the actions available to their members.
-export function TeamsView({ groups = [], apiPeople = [], authUser, openProfile, onRemove }) {
+export function TeamsView({
+  groups = [],
+  apiPeople = [],
+  authUser,
+  projectOwnerId,
+  openProfile,
+  onRemove,
+  onAdd,
+  UserSearchPicker,
+}) {
   const [expanded, setExpanded] = useState(null);
+  const [selectedMember, setSelectedMember] = useState(null);
 
   // Look up a team member in the project directory.
   const findPerson = (id) =>
@@ -34,6 +44,11 @@ export function TeamsView({ groups = [], apiPeople = [], authUser, openProfile, 
           ).values(),
         ];
         const isExpanded = expanded === group.name;
+        const canEditMembers =
+          authUser?.role === 'admin' ||
+          (authUser?.role === 'employee' &&
+            ((authUser.tags?.includes('product_owner') && String(authUser.id) === String(projectOwnerId)) ||
+              (authUser.tags?.includes('scrum_master') && String(authUser.id) === String(group.lead))));
         return (
           <article
             className={`panel team-card ${isExpanded ? 'team-card-expanded' : ''}`}
@@ -71,6 +86,26 @@ export function TeamsView({ groups = [], apiPeople = [], authUser, openProfile, 
             {isExpanded && (
               <div className="team-members-expanded">
                 <h4>Team members</h4>
+                {canEditMembers && UserSearchPicker && (
+                  <div className="team-member-add">
+                    <UserSearchPicker
+                      selected={selectedMember}
+                      onSelect={setSelectedMember}
+                      role="employee"
+                      placeholder="Search employees to add"
+                    />
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={!selectedMember || members.some((member) => String(member.id) === String(selectedMember.id))}
+                      onClick={async () => {
+                        if (await onAdd?.(group, selectedMember)) setSelectedMember(null);
+                      }}
+                    >
+                      <Plus size={15} /> Add member
+                    </button>
+                  </div>
+                )}
                 {members.map((member) => (
                   <div className="team-member-row" key={member.id}>
                     <button
@@ -93,10 +128,7 @@ export function TeamsView({ groups = [], apiPeople = [], authUser, openProfile, 
                       <ChevronRight size={15} />
                     </button>
                     {String(member.id) !== String(group.lead) &&
-                      (authUser?.role === 'admin' ||
-                        (authUser?.role === 'employee' &&
-                          authUser.tags?.includes('scrum_master') &&
-                          String(authUser.id) === String(group.lead))) && (
+                      canEditMembers && (
                         <button
                           type="button"
                           className="decline-button team-remove-button"

@@ -4,7 +4,7 @@ import ActivityFeed from '../components/ActivityFeed';
 import { useEffect, useState } from 'react';
 import { defaultProjectSteps } from '../data/projectSteps';
 import { people } from '../data/people';
-import { ArrowRight, Check, FileText, Plus, Settings2, Users, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, FileText, Plus, Settings2, Users, X } from 'lucide-react';
 import { ProjectCompletionControls } from './ProjectCompletionControls';
 import { ProjectReviews } from './ProjectReviews';
 import { roadmapStageMetrics } from './roadmapStageMetrics';
@@ -35,6 +35,9 @@ export function ProjectWorkspace({
   saveTaskPosition,
   saveTaskWorkflow,
   removeTeamMember,
+  addTeamMember,
+  UserSearchPicker,
+  hasContractNotification = false,
   projectContracts = [],
 }) {
   const [tab, setTab] = useState('Overview');
@@ -51,6 +54,17 @@ export function ProjectWorkspace({
     (authUser?.role === 'employee' &&
       authUser.id === project.ownerUserId &&
       authUser.tags?.includes('product_owner'));
+  const latestOwnerContract = [...projectContracts]
+    .filter((contract) => String(contract.uploaded_by) === String(project.ownerUserId))
+    .sort((left, right) => Number(right.version) - Number(left.version) || Number(right.id) - Number(left.id))[0];
+  const signedUserIds = new Set(
+    (latestOwnerContract?.signatures || []).map((signature) => String(signature.user_id)),
+  );
+  const contractSigned = Boolean(
+    latestOwnerContract?.status === 'signed' &&
+      signedUserIds.has(String(project.clientUserId)) &&
+      signedUserIds.has(String(project.ownerUserId)),
+  );
   useEffect(() => {
     if (role === 'Client') setTab('Overview');
   }, [role]);
@@ -85,8 +99,9 @@ export function ProjectWorkspace({
               <Settings2 size={15} /> Edit steps
             </button>
           )}
-          <button className="secondary-button" onClick={() => setView('Contracts')}>
+          <button className="secondary-button" onClick={setView}>
             <FileText size={16} /> Contract
+            {hasContractNotification && <Bell className="contract-notice-icon" size={14} aria-label="Unread contract updates" />}
           </button>
           {role === 'Client' && project.cancellationStatus !== 'Pending admin review' && (
             <button className="secondary-button" onClick={() => setModal('cancel')}>
@@ -188,7 +203,13 @@ export function ProjectWorkspace({
           </div>
         </div>
       </div>
-      <RoadmapControls project={project} authUser={authUser} tasks={workflowTasks} notify={notify} />
+      <RoadmapControls
+        project={project}
+        authUser={authUser}
+        teams={teamGroups}
+        tasks={workflowTasks}
+        notify={notify}
+      />
       <div className="workspace-tabs">
         {(role === 'Client'
           ? ['Overview', 'Charts', 'Activity']
@@ -286,8 +307,9 @@ export function ProjectWorkspace({
                 <b>Project contract</b>
                 <small>{project.contract}</small>
               </div>
-              <button className="icon-plain" onClick={() => setView('Contracts')}>
+              <button className="icon-plain contract-summary-action" onClick={setView} aria-label="Open project contracts">
                 <ArrowRight size={16} />
+                {hasContractNotification && <Bell className="contract-notice-icon" size={13} aria-label="Unread contract updates" />}
               </button>
             </div>
           </div>
@@ -300,18 +322,14 @@ export function ProjectWorkspace({
             project={project}
             authUser={authUser}
             teams={teamGroups}
-            contractSigned={projectContracts.some((contract) =>
-              ['signed', 'approved_pending_signatures'].includes(contract.status),
-            )}
+            contractSigned={contractSigned}
             notify={notify}
             onChanged={() => setSprintRevision((value) => value + 1)}
           />
           <Board
             key={`${project.id}-${sprintRevision}`}
             project={project}
-            contractSigned={projectContracts.some((contract) =>
-              ['signed', 'approved_pending_signatures'].includes(contract.status),
-            )}
+            contractSigned={contractSigned}
             tasks={workflowTasks}
             changeTaskStatus={changeTaskStatus}
             saveTaskPosition={saveTaskPosition}
@@ -329,8 +347,11 @@ export function ProjectWorkspace({
           groups={teamGroups}
           apiPeople={apiPeople}
           authUser={authUser}
+          projectOwnerId={project.ownerUserId}
           openProfile={openProfile}
           onRemove={removeTeamMember}
+          onAdd={addTeamMember}
+          UserSearchPicker={UserSearchPicker}
         />
       )}
       {tab === 'Charts' && (

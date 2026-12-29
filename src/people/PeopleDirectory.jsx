@@ -4,31 +4,43 @@ import { useEffect, useState } from 'react';
 import { people } from '../data/people';
 import { ArrowRight, Search } from 'lucide-react';
 import { employeeRating } from './employeeRating';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Search workspace people by role, skill, and delivery history.
 export function PeopleDirectory({ role, apiPeople = [], openProfile }) {
   const [query, setDirectoryQuery] = useState('');
   const [filter, setFilter] = useState('All people');
   const [remoteRows, setRemoteRows] = useState(apiPeople);
-  const token = localStorage.getItem('stride_token');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const token = Boolean(localStorage.getItem('stride_token'));
   useEffect(() => {
     if (!token) {
       setRemoteRows(apiPeople);
+      setLoading(false);
+      setError('');
       return;
     }
     let active = true;
     const timer = setTimeout(() => {
+      setLoading(true);
+      setError('');
       const params = new URLSearchParams({ q: query, limit: '30' });
       if (filter === 'Product owners') params.set('tag', 'product_owner');
       if (filter === 'Scrum masters') params.set('tag', 'scrum_master');
       if (filter === 'Team members') params.set('tag', 'member');
-      fetch(`/api/employees?${params}`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => (r.ok ? r.json() : []))
+      workspaceRequest(`/employees?${params}`)
         .then((rows) => {
           if (active) setRemoteRows(rows);
         })
-        .catch(() => {
-          if (active) setRemoteRows([]);
+        .catch((requestError) => {
+          if (active) {
+            setRemoteRows([]);
+            setError(requestError.message);
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
         });
     }, 180);
     return () => {
@@ -83,6 +95,7 @@ export function PeopleDirectory({ role, apiPeople = [], openProfile }) {
           />
         </label>
       </div>
+      {error && <p className="auth-error" role="alert">{error}</p>}
       <div className="directory-filters">
         {['All people', 'Product owners', 'Scrum masters', 'Team members'].map((x) => (
           <button key={x} className={filter === x ? 'selected' : ''} onClick={() => setFilter(x)}>
@@ -123,7 +136,7 @@ export function PeopleDirectory({ role, apiPeople = [], openProfile }) {
           </button>
         ))}
       </div>
-      {!rows.length && (
+      {!rows.length && !loading && (
         <EmptyState
           icon={Search}
           title="No teammates found"
@@ -134,6 +147,7 @@ export function PeopleDirectory({ role, apiPeople = [], openProfile }) {
           }
         />
       )}
+      {loading && <p className="activity-empty" role="status">Searching people…</p>}
     </>
   );
 }

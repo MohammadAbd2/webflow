@@ -3,6 +3,7 @@ import EmptyState from '../components/EmptyState';
 import { useEffect, useState } from 'react';
 import { people } from '../data/people';
 import { Check, Users } from 'lucide-react';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Let team participants review proposed membership changes.
 export function TeamReview({
@@ -17,35 +18,41 @@ export function TeamReview({
 }) {
   const [drafts, setDrafts] = useState({});
   useEffect(() => {
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
+    if (!localStorage.getItem('stride_token')) return;
+    let active = true;
     projects
       .filter((p) => p.serverId)
       .forEach(async (project) => {
         try {
-          const response = await fetch(`/api/projects/${project.serverId}/teams`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (response.ok) {
-            const rows = await response.json();
-            refreshTeams?.(
-              project.id,
-              rows.map((t) => ({
-                ...t,
-                scrumMasterId: t.scrum_master_id,
-                members: t.members.map((m) => m.user_id),
-                scrumMasterStatus: t.review_status === 'approved' ? 'accepted' : 'pending',
-                reviewStatus: t.review_status,
-              })),
-            );
-          }
+          const rows = await workspaceRequest(`/projects/${project.serverId}/teams`);
+          if (!active) return;
+          refreshTeams?.(
+            project.id,
+            rows.map((t) => ({
+              ...t,
+              scrumMasterId: t.scrum_master_id,
+              members: t.members.map((m) => m.user_id),
+              scrumMasterStatus: t.review_status === 'approved' ? 'accepted' : 'pending',
+              reviewStatus: t.review_status,
+            })),
+          );
         } catch {}
       });
+    return () => {
+      active = false;
+    };
   }, [projects]);
   const canReview =
     role === 'Employee' &&
     (!authUser || authUser.tags?.some((tag) => ['scrum_master', 'product_owner'].includes(tag)));
   const personId = Object.entries(people).find(([, p]) => p.name === authUser?.name)?.[0];
+  const selectableEmployees = apiPeople.length
+    ? apiPeople
+        .filter((person) => person.role === 'employee' && !person.tags?.includes('product_owner'))
+        .map((person) => person.id)
+    : authUser
+      ? []
+      : ['MK', 'AL', 'SR', 'RP', 'TN'];
   // Resolve a member ID to a display name, falling back to the ID.
   const label = (id) =>
     apiPeople.find((person) => String(person.id) === String(id))?.name || people[id]?.name || String(id);
@@ -82,7 +89,10 @@ export function TeamReview({
               team.scrumMasterId === authUser.id ||
               String(team.scrumMasterId) === String(personId);
             const ownerReview = team.reviewStatus === 'owner_review';
-            const isProjectOwner = !authUser || authUser.name === project.owner;
+            const isProjectOwner =
+              !authUser ||
+              (String(authUser.id) === String(project.ownerUserId) &&
+                authUser.tags?.includes('product_owner'));
             const current = drafts[`${project.id}-${index}`] || team.members || [];
             // Add or remove a member in the current review draft.
             const toggle = (id) =>
@@ -103,15 +113,7 @@ export function TeamReview({
                 <h2>{project.name}</h2>
                 <p>Scrum master: {label(team.scrumMasterId) || 'Assigned lead'}</p>
                 <div className="team-review-members">
-                  {(apiPeople.length
-                    ? apiPeople
-                        .filter(
-                          (person) =>
-                            person.role === 'employee' && !person.tags?.includes('product_owner'),
-                        )
-                        .map((person) => person.id)
-                    : ['MK', 'AL', 'SR', 'RP', 'TN']
-                  ).map((id) => (
+                  {selectableEmployees.map((id) => (
                     <label key={id}>
                       <input
                         type="checkbox"
@@ -123,6 +125,9 @@ export function TeamReview({
                       {label(id)}
                     </label>
                   ))}
+                  {!selectableEmployees.length && (
+                    <small>No active employee accounts are available for this team.</small>
+                  )}
                 </div>
                 {ownerReview && canReview && isProjectOwner ? (
                   <button

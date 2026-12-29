@@ -1,4 +1,5 @@
 import { defaultProjectSteps } from '../data/projectSteps';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Connect project setup and lifecycle changes to the workspace lists.
 export function projectActions({
@@ -23,58 +24,59 @@ export function projectActions({
         return;
       }
       try {
-        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-        const response = await fetch('/api/projects', {
+        const row = await workspaceRequest('/projects', {
           method: 'POST',
-          headers,
-          body: JSON.stringify({
+          data: {
             name: data.name,
             description: data.description || '',
             client_id: clientId,
             owner_id: ownerId,
             target_date: data.due || null,
             steps: data.steps || [],
-          }),
+          },
         });
-        const row = await response.json();
-        if (!response.ok) throw new Error(row.detail || 'Could not create project');
-        const teamResponse = await fetch(`/api/projects/${row.id}/teams/batch`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            teams: (data.teams || []).map((team) => ({
-              name: team.name,
-              discipline: team.name,
-              scrum_master_id: Number(team.scrumMasterId),
-              member_ids: team.members.map(Number),
-              roster_team_ids: team.rosterIds || [],
-            })),
-          }),
-        });
-        const teamRows = await teamResponse.json();
-        if (!teamResponse.ok) {
+        let teamRows;
+        try {
+          teamRows = await workspaceRequest(`/projects/${row.id}/teams/batch`, {
+            method: 'POST',
+            data: {
+              teams: (data.teams || []).map((team) => ({
+                name: team.name,
+                discipline: team.name,
+                scrum_master_id: Number(team.scrumMasterId),
+                member_ids: team.members.map(Number),
+                roster_team_ids: team.rosterIds || [],
+              })),
+            },
+          });
+        } catch (error) {
           setApiProjects((old) => [
-            { ...row, steps: data.steps || defaultProjectSteps },
+            { ...row, steps: data.steps?.length ? data.steps : defaultProjectSteps },
             ...old.filter((item) => item.id !== row.id),
           ]);
           setActiveProject(`api-project-${row.id}`);
           setModal('');
           switchView('Project workspace');
-          throw new Error(
-            teamRows.detail || 'Project created. Open Select project teams to retry the proposal.',
-          );
+          throw new Error(error.message || 'Project created. Retry the team proposal from its workspace.');
         }
+        let savedSteps = data.steps || defaultProjectSteps;
+        try {
+          const rows = await workspaceRequest(`/projects/${row.id}/steps`);
+          if (rows.length) savedSteps = rows;
+        } catch {}
         const project = {
           id: `api-project-${row.id}`,
           serverId: row.id,
+          clientUserId: row.client_id,
+          ownerUserId: row.owner_id,
           name: row.name,
           client: data.client || `Client #${clientId}`,
           description: row.description || '',
           owner: data.owner || `Owner #${ownerId}`,
           ownerUserId: ownerId,
           progress: row.progress || 0,
-          stage: row.stage || data.steps?.[0]?.name || 'Planning',
-          steps: data.steps || defaultProjectSteps,
+          stage: row.stage || savedSteps[0]?.name || 'Planning',
+          steps: savedSteps,
           due: row.target_date || 'TBD',
           health: 'Pending approval',
           teamSetupStatus: 'Pending admin approval',
@@ -155,22 +157,12 @@ export function projectActions({
     }
     const target = projects.find((p) => p.id === id);
     if (target?.serverId) {
-      const token = localStorage.getItem('stride_token');
       try {
-        const response = await fetch(`/api/projects/${target.serverId}/steps`, {
+        const rows = await workspaceRequest(`/projects/${target.serverId}/steps`, {
           method: 'PUT',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            steps.map((step) => ({ name: step.name, description: step.description || '' })),
-          ),
+          data: steps.map((step) => ({ name: step.name, description: step.description || '' })),
         });
-        const rows = await response.json();
-        if (!response.ok) throw new Error(rows.detail || 'Could not save delivery steps');
-        const saved = rows.map((row) => ({
-          name: row.name,
-          description: row.description,
-          progress: row.progress,
-        }));
+        const saved = rows.map((row) => ({ ...row }));
         setProjects((old) =>
           old.map((p) =>
             p.id === id
@@ -205,15 +197,11 @@ export function projectActions({
   const cancelProject = async (id, reason) => {
     const target = projects.find((p) => p.id === id);
     if (target?.serverId) {
-      const token = localStorage.getItem('stride_token');
       try {
-        const response = await fetch(`/api/projects/${target.serverId}/cancellation-requests`, {
+        await workspaceRequest(`/projects/${target.serverId}/cancellation-requests`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reason }),
+          data: { reason },
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || 'Could not send cancellation request');
       } catch (error) {
         notify(error.message === 'Failed to fetch' ? 'Cannot reach the API.' : error.message);
         return;
@@ -242,23 +230,28 @@ export function projectActions({
     )
       return;
     try {
-      const response = await fetch(
+      const result = await workspaceRequest(
         isAdmin
-          ? `/api/admin/projects/${project.serverId}/status`
-          : `/api/projects/${project.serverId}/completion`,
-        {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem('stride_token')}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ action }),
-        },
+          ? `/admin/projects/${project.serverId}/status`
+          : `/projects/${project.serverId}/completion`,
+        { method: 'PATCH', data: { action } },
       );
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Could not update project status');
       setApiProjects((old) =>
         old.map((item) => (item.id === result.id ? { ...item, ...result } : item)),
+      );
+      setProjects((old) =>
+        old.map((item) =>
+          item.id === project.id
+            ? {
+                ...item,
+                progress: result.progress,
+                stage: result.stage,
+                completedAt: result.completed_at,
+                completionDueAt: result.completion_due_at,
+                cancellationStatus: result.cancellation_status,
+              }
+            : item,
+        ),
       );
       notify(
         action === 'cancel'

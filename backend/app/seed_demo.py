@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from .db import Base, SessionLocal, engine
 from .models import (
-    Contract, Conversation, ConversationMember, Message, Notification,
+    Conversation, ConversationMember, Message, Notification,
     Project, ProjectRequest, ProjectStep, Sprint, Task, Team, TeamMember, User,
 )
 from .security import hash_password, verify_password
@@ -22,6 +22,7 @@ PASSWORD = os.getenv("WEBFLOW_DEMO_PASSWORD", "WebflowDemo123!")
 
 
 def create_local_admin():
+    """Create the isolated demo administrator without replacing another account."""
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(User.username == "admin"))
         if existing:
@@ -39,6 +40,7 @@ def create_local_admin():
 
 
 def main():
+    """Create or refresh the named local demo workspace records idempotently."""
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         specs = [
@@ -84,6 +86,7 @@ def main():
         db.flush()
 
         def project_for(name, client, owner):
+            """Return a demo project with its delivery steps initialized."""
             project = db.scalar(select(Project).where(Project.name == name, Project.client_id == client.id))
             if not project:
                 project = Project(name=name, client_id=client.id, owner_id=owner.id)
@@ -199,15 +202,6 @@ def main():
                 target_date=date.today() + timedelta(days=75),
                 status="open",
             ))
-
-        if not db.scalar(select(Contract).where(Contract.project_id == first.id)):
-            contract_path = "/data/contracts/northstar-demo-agreement.pdf"
-            os.makedirs(os.path.dirname(contract_path), exist_ok=True)
-            if not os.path.exists(contract_path):
-                pdf = b"%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
-                with open(contract_path, "wb") as contract_file:
-                    contract_file.write(pdf)
-            db.add(Contract(project_id=first.id, uploaded_by=owner.id, filename="northstar-demo-agreement.pdf", storage_path=contract_path, version=1, status="signed"))
 
         if not db.scalar(select(Conversation).join(ConversationMember).where(ConversationMember.user_id == client.id, Conversation.subject == "Northstar project updates")):
             conversation = Conversation(kind="direct", subject="Northstar project updates", created_by=client.id)

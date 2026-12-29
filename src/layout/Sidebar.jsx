@@ -26,6 +26,7 @@ export function Sidebar({
   view,
   switchView,
   unreadApprovalCount,
+  unreadContractCount,
   invites,
 }) {
   const navItems =
@@ -140,6 +141,11 @@ export function Sidebar({
               {name}
               {name === 'Approvals' && unreadApprovalCount > 0 && (
                 <span className="side-count">{unreadApprovalCount}</span>
+              )}
+              {name === 'Contracts' && unreadContractCount > 0 && (
+                <span className="side-count" aria-label={`${unreadContractCount} unread contract updates`}>
+                  {unreadContractCount}
+                </span>
               )}
               {name === 'Invitations' && invites.length > 0 && (
                 <span className="side-count">{invites.length}</span>

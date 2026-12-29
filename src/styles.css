@@ -12,7 +12,7 @@
 .account-avatar{border:0;background:transparent;padding:0;border-radius:50%;display:grid}.account-avatar:hover{box-shadow:0 0 0 3px #efedff}.auth-modal{width:min(100%,410px)}.auth-modal .modal-heading{margin-bottom:18px}.auth-modal form>.form-label{margin-bottom:12px}.auth-submit{width:100%;margin-top:3px}.auth-submit:disabled{opacity:.65;cursor:wait}.auth-switch{font-size:9px;color:#9295a3;text-align:center;margin:14px 0 0}.auth-switch button{border:0;background:transparent;color:#695dce;font-weight:700;font-size:9px;padding:2px}.auth-error{padding:9px 10px;border:1px solid #f1d8d3;background:#fff5f2;border-radius:6px;color:#b95d4e;font-size:9px;margin:0 0 10px}.auth-account{display:flex;align-items:center;gap:9px;padding:12px;border:1px solid #ececf2;border-radius:8px}.auth-account>span{display:flex;flex-direction:column;gap:4px;flex:1}.auth-account b{font-size:10px}.auth-account small{font-size:9px;color:#9699a7}
 
 /* Readable type, theme support, directory and sprint planning */
-:root{--ui-teal:#176874;--ui-teal-soft:#e8f4f4;--ui-text:#26313b;--ui-muted:#687581;--ui-surface:#fff;--ui-canvas:#f5f8f9;--ui-border:#e2e9eb;color-scheme:light}
+:root{--ui-teal:#176874;--ui-teal-soft:#e4efee;--ui-text:#24353a;--ui-muted:#5c6c70;--ui-surface:#fafbf9;--ui-canvas:#e9efee;--ui-border:#d5dfdd;--ui-raised:#f1f5f3;color-scheme:light}
 body{font-size:15px;color:var(--ui-text);background:var(--ui-canvas)}
 body,button,input,select,textarea{font-family:'DM Sans',sans-serif}
 .side-link{font-size:14px;min-height:40px}.section-label,.role-switch>span{font-size:11px}.workspace-copy b{font-size:14px}.workspace-copy small,.profile-copy small{font-size:12px}.profile-copy b{font-size:13px}.breadcrumbs{font-size:13px}.searchbox input{font-size:13px}.lead{font-size:15px;line-height:1.55}.eyebrow{font-size:11px}.table-head,.queue-head{font-size:11px}.project-row{font-size:13px;min-height:62px}.project-cell b,.project-card-client b{font-size:14px}.project-cell small,.project-card-client span,.project-card-foot{font-size:12px}.panel-heading h2{font-size:17px}.panel-heading p,.stat-label{font-size:13px}.stat-value{font-size:27px}.stat-trend{font-size:12px}.task-card h4{font-size:14px}.task-id,.task-card-footer,.points,.task-card-foot{font-size:11px}.phase-copy b{font-size:13px}.phase-copy small,.phase-status,.phase-percent{font-size:12px}.form-label{font-size:13px}.form-label input,.form-label select,.form-label textarea{font-size:14px}.notification-text b,.conversation-copy b{font-size:13px}.notification-text small,.conversation-copy small{font-size:12px}
@@ -521,6 +521,8 @@ html[data-theme='dark'] .contract-project-search .contract-project-input input {
 .team-person-link:hover b, .team-member-link:hover b { color: var(--ui-teal); }
 .team-members-expanded { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ui-border); }
 .team-members-expanded h4 { margin: 0 0 8px; font-size: 13px; }
+.team-member-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; margin-bottom: 10px; }
+.team-member-add .user-search-picker { min-width: 0; }
 .team-member-link { width: 100%; padding: 8px 4px; border-radius: 7px; }
 .team-member-link:hover { background: var(--ui-teal-soft); }
 .team-member-link > .avatar { flex: 0 0 30px; width: 30px; height: 30px; }
@@ -764,7 +766,7 @@ body :where(p, small, label, button, input, select, textarea, a, li, td, th, .ey
   .admin-project-status-actions { justify-content: flex-start; }
   .contract-admin-signatures { padding-left: 0; }
 }
-:root { --ui-accent: var(--ui-teal); --ui-accent-surface: var(--ui-teal-soft); --ui-surface-soft: #f1f5f6; }
+:root { --ui-accent: var(--ui-teal); --ui-accent-surface: var(--ui-teal-soft); --ui-surface-soft: var(--ui-raised); }
 html[data-theme='dark'] { --ui-surface-soft: #203239; }
 .role-badge { padding: 6px 11px; border-radius: 999px; background: var(--ui-accent-surface); color: var(--ui-accent); font-size: 12px; text-transform: capitalize; }
 .role-preview-options { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-surface-soft); }
@@ -853,6 +855,13 @@ html[data-theme='dark'] .task-trigger-ready { background: #17362d; color: #82dba
 .request-grid:has(> .empty-state) > .empty-state { width: min(100%, 520px); padding: 38px 24px; border: 1px dashed var(--ui-border); border-radius: 14px; background: var(--ui-surface); }
 .sprint-lifecycle-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 11px 12px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-surface-soft); }
 .sprint-lifecycle-number { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 10px; color: #536f9c; background: #eaf0fb; font-size: 11px; font-weight: 800; }
+.project-cards.projects-empty { min-height: clamp(320px, calc(100dvh - 390px), 620px); grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; }
+.project-cards.projects-empty > .empty-state { width: min(100%, 520px); padding: 38px 24px; border: 1px dashed var(--ui-border); border-radius: 14px; background: var(--ui-surface); text-align: center; }
+.contract-list-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.contract-list-actions select { min-width: 150px; max-width: min(240px, 45vw); padding: 8px 10px; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 12px; }
+.contract-back-button { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 8px; }
+.contract-notice-icon { flex: 0 0 auto; color: #b7791f; }
+.contract-summary-action { display: inline-flex; align-items: center; gap: 4px; }
 .sprint-lifecycle-copy { display: grid; flex: 1; min-width: 0; gap: 3px; }
 .sprint-lifecycle-copy b { overflow: hidden; color: var(--ui-text); text-overflow: ellipsis; white-space: nowrap; }
 .sprint-lifecycle-copy small { color: var(--ui-muted); }

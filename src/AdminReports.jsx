@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity, CalendarDays, CheckCheck, ChevronDown, FolderKanban, Users } from 'lucide-react';
+import { workspaceRequest } from './api/workspaceRequest';
 
 const ranges = [7, 30, 90];
 
@@ -40,13 +41,7 @@ export default function AdminReports() {
       setLoading(true);
       setError('');
       try {
-        const token = localStorage.getItem('stride_token');
-        if (!token) throw new Error('Sign in as an administrator to view live reports.');
-        const response = await fetch(`/api/admin/reports?days=${range}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.detail || 'Could not load workspace reports.');
+        const body = await workspaceRequest(`/admin/reports?days=${range}`);
         if (active) setReport(body);
       } catch (loadError) {
         if (active) {

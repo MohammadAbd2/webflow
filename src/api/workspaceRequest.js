@@ -2,14 +2,18 @@ import { readApiResponse, responseErrorMessage } from './readApiResponse.js';
 
 // Send a JSON request with the current account token and report API errors.
 export async function workspaceRequest(path, options = {}) {
-  const { data, ...init } = options;
+  const { data, body, headers = {}, ...init } = options;
+  const requestHeaders = new Headers(headers);
+  const token = localStorage.getItem('stride_token');
+  if (token) requestHeaders.set('Authorization', `Bearer ${token}`);
+  else requestHeaders.delete('Authorization');
+  if (data !== undefined) requestHeaders.set('Content-Type', 'application/json');
+  if (typeof FormData !== 'undefined' && body instanceof FormData)
+    requestHeaders.delete('Content-Type');
   const response = await fetch(`/api${path}`, {
     ...init,
-    headers: {
-      Authorization: `Bearer ${localStorage.getItem('stride_token')}`,
-      'Content-Type': 'application/json',
-    },
-    body: data === undefined ? undefined : JSON.stringify(data),
+    headers: requestHeaders,
+    body: data === undefined ? body : JSON.stringify(data),
   });
   const result = await readApiResponse(response);
   if (!response.ok) {

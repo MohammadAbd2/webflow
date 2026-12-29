@@ -1,5 +1,5 @@
 import Avatar from '../components/Avatar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CalendarDays,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { TaskEditForm } from './TaskEditForm';
 import { people } from '../data/people';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Show task details, activity, sharing, and permitted task actions.
 export function TaskDetail({
@@ -23,10 +24,17 @@ export function TaskDetail({
   changeStatus,
   updateTask,
   canEdit,
+  canManage,
+  duplicateTask,
+  deleteTask,
+  authUser,
   apiPeople = [],
   availableTeams = [],
 }) {
   const [comment, setComment] = useState('');
+  const [comments, setComments] = useState(task.commentItems || []);
+  const [commentsLoading, setCommentsLoading] = useState(Boolean(task.serverId));
+  const [commentSaving, setCommentSaving] = useState(false);
   const [saved, setSaved] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('webflow_saved_tasks') || '[]').includes(task.id);
@@ -36,6 +44,33 @@ export function TaskDetail({
   });
   const [more, setMore] = useState(false);
   const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (!task.serverId) {
+      setComments(task.commentItems || []);
+      setCommentsLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setCommentsLoading(true);
+    workspaceRequest(`/tasks/${task.serverId}/comments`, { signal: controller.signal })
+      .then((rows) => {
+        if (controller.signal.aborted) return;
+        setComments(rows);
+        setTasks((old) =>
+          old.map((item) =>
+            item.id === task.id ? { ...item, comments: rows.length, commentItems: rows } : item,
+          ),
+        );
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) notify(error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCommentsLoading(false);
+      });
+    return () => controller.abort();
+  }, [task.id, task.serverId]);
 
   // Bookmark or unbookmark this task in the current browser.
   const toggleSave = () => {
@@ -57,25 +92,40 @@ export function TaskDetail({
     }
   };
 
-  // Append the submitted comment to the task discussion.
-  const addComment = () => {
-    if (!comment.trim()) return;
-    setTasks((old) =>
-      old.map((t) =>
-        t.id === task.id
-          ? {
-              ...t,
-              comments: (t.comments || 0) + 1,
-              commentItems: [
-                ...(t.commentItems || []),
-                { author: 'You', text: comment.trim(), created_at: new Date().toISOString() },
-              ],
-            }
-          : t,
-      ),
-    );
-    setComment('');
-    notify('Comment added to task activity');
+  // Persist comments for server tasks and keep unauthenticated preview comments local.
+  const addComment = async () => {
+    if (!comment.trim() || commentSaving) return;
+    setCommentSaving(true);
+    try {
+      const added = task.serverId
+        ? await workspaceRequest(`/tasks/${task.serverId}/comments`, {
+            method: 'POST',
+            data: { body: comment.trim() },
+          })
+        : {
+            author_name: authUser?.name || 'You',
+            body: comment.trim(),
+            created_at: new Date().toISOString(),
+          };
+      setComments((old) => [...old, added]);
+      setTasks((old) =>
+        old.map((item) =>
+          item.id === task.id
+            ? {
+                ...item,
+                comments: (item.comments || 0) + 1,
+                commentItems: [...(item.commentItems || []), added],
+              }
+            : item,
+        ),
+      );
+      setComment('');
+      notify(task.serverId ? 'Comment added to task activity.' : 'Comment added to preview activity.');
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      setCommentSaving(false);
+    }
   };
   return (
     <div
@@ -106,32 +156,27 @@ export function TaskDetail({
                       Edit task
                     </button>
                   )}
-                  <button
-                    onClick={() => {
-                      setTasks((old) => [
-                        {
-                          ...task,
-                          id: `NS-${Date.now()}`,
-                          title: `Copy of ${task.title}`,
-                          status: 'To do',
-                        },
-                        ...old,
-                      ]);
-                      setMore(false);
-                      notify('Task duplicated');
-                    }}
-                  >
-                    Duplicate task
-                  </button>
-                  <button
-                    onClick={() => {
-                      setTasks((old) => old.filter((item) => item.id !== task.id));
-                      close();
-                      notify('Task deleted');
-                    }}
-                  >
-                    Delete task
-                  </button>
+                  {canManage && (
+                    <button
+                      onClick={async () => {
+                        setMore(false);
+                        await duplicateTask(task);
+                      }}
+                    >
+                      Duplicate task
+                    </button>
+                  )}
+                  {canManage && (
+                    <button
+                      onClick={async () => {
+                        setMore(false);
+                        if (!window.confirm(`Delete “${task.title}”? This cannot be undone.`)) return;
+                        if (await deleteTask(task)) close();
+                      }}
+                    >
+                      Delete task
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -161,12 +206,14 @@ export function TaskDetail({
           <button className="secondary-button" onClick={toggleSave}>
             <span>{saved ? '★' : '☆'}</span> {saved ? 'Saved' : 'Save'}
           </button>
-          <button
-            className="secondary-button"
-            onClick={() => changeStatus(task, task.status === 'Done' ? 'To do' : 'Done')}
-          >
-            <Check size={15} /> {task.status === 'Done' ? 'Reopen' : 'Complete'}
-          </button>
+          {canEdit && (
+            <button
+              className="secondary-button"
+              onClick={() => changeStatus(task, task.status === 'Done' ? 'To do' : 'Done')}
+            >
+              <Check size={15} /> {task.status === 'Done' ? 'Reopen' : 'Complete'}
+            </button>
+          )}
         </div>
         {editing ? (
           <div className="detail-section">
@@ -234,23 +281,29 @@ export function TaskDetail({
         )}
         <div className="detail-section">
           <h3>
-            Activity <span className="count-bubble">{task.comments || 0}</span>
+            Activity <span className="count-bubble">{comments.length}</span>
           </h3>
-          {(task.commentItems || []).map((item, index) => (
-            <p className="task-comment" key={index}>
-              <b>{item.author}</b>
-              <span>{item.text}</span>
+          {commentsLoading && <p className="activity-empty">Loading task comments…</p>}
+          {comments.map((item) => (
+            <p className="task-comment" key={item.id || item.created_at}>
+              <b>{item.author_name || item.author}</b>
+              <span>{item.body || item.text}</span>
             </p>
           ))}
           <div className="comment-row">
-            <Avatar id="JD" size="mini-avatar" />
+            <Avatar id={authUser?.id || 'JD'} name={authUser?.name || 'You'} size="mini-avatar" />
             <input
               placeholder="Leave a comment…"
               value={comment}
               onChange={(event) => setComment(event.target.value)}
-              onKeyDown={(event) => event.key === 'Enter' && addComment()}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  addComment();
+                }
+              }}
             />
-            <button onClick={addComment}>
+            <button type="button" disabled={!comment.trim() || commentSaving} onClick={addComment}>
               <ArrowRight size={15} />
             </button>
           </div>

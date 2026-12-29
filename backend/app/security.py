@@ -61,6 +61,7 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
 def require_roles(*roles: str):
     """Build a dependency that limits a route to the supplied account roles."""
     def check(user: User = Depends(current_user)):
+        """Reject the request when the current account has none of the allowed roles."""
         if user.role not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user

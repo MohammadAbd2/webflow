@@ -14,6 +14,7 @@ export function Approvals({
   reviewCancellation,
   contracts = [],
   reviewContract,
+  openContract,
   live = false,
 }) {
   const pending = projects.filter((p) => p.teamSetupStatus === 'Pending admin approval');
@@ -144,11 +145,7 @@ export function Approvals({
               <div className="approval-card-actions">
                 <button
                   className="review-button"
-                  onClick={() =>
-                    notify(
-                      `Contract version ${contract.version} · ${contract.status.replaceAll('_', ' ')}`,
-                    )
-                  }
+                  onClick={() => openContract(contract.id)}
                 >
                   Review request
                 </button>

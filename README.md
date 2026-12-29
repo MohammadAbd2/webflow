@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Sign-in, registration, notifications, direct/support messaging, authenticated PDF uploads, and shared account profile photos connect to the API. Client project requests and replies, accepted projects, team proposals and reviews, employee profile details, role-based completed-project reviews, dated sprints, and approved-project tasks connect to MySQL. Administrators can manage project completion/cancellation, approve contract changes, record party signatures, and delete contracts. Clients review product owners, product owners review project scrum masters, and scrum masters review accepted members of teams they lead. Persisted task creation uses the API assignment rules, which enforce one active task per teammate and route complex work toward the highest-level available member. Completing a persisted task updates the API. Browser-only preview/sample dashboards and unsaved presentation preferences remain local. AI task generation turns each prompt line into a draft task; it is a local drafting aid, not an external AI integration.
+Sign-in, registration, notifications, direct/support messaging, authenticated PDF uploads, and shared account profile photos connect to the API. Client project requests and replies, accepted projects, team proposals and reviews, employee profile details, role-based completed-project reviews, dated sprints, and approved-project tasks connect to MySQL. Administrators can manage project completion/cancellation, approve contract changes, record party signatures, and delete contracts. Clients review product owners, product owners review project scrum masters, and scrum masters review accepted members of teams they lead. Persisted task creation uses API assignment rules, enforces one active task per teammate, and routes complex work toward the highest-level available member. Task comments, duplication, deletion, and task progress are persisted. Browser-only preview/sample dashboards and unsaved presentation preferences remain local. Scope drafting uses a configured OpenAI-compatible provider when all provider settings are present; otherwise it creates clearly labeled local suggestions.
 
 ## Run the full Docker stack
 
@@ -22,6 +22,27 @@ cp .env.example .env
 Open `http://localhost:8080`. The API docs are available at `http://localhost:8000/docs`. The initial admin is created from `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` when the API first starts. Set strong values before starting a shared environment.
 
 Docker uses the named volumes `webflow_mysql_data` and `webflow_contracts_data`, preserving data across rebuilds. `./scripts/docker-up.sh` also creates these volumes for a fresh setup.
+
+## Back up and restore local Docker data
+
+Create a private local folder for backups and keep it outside source control:
+
+```sh
+mkdir -p local-backups
+docker compose exec -T db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' > local-backups/mysql.sql
+docker compose exec -T api tar -czf - -C /data/contracts . > local-backups/contracts.tar.gz
+```
+
+To restore, start the database, import the SQL dump, start the API, and restore uploaded files:
+
+```sh
+docker compose up -d db
+docker compose exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < local-backups/mysql.sql
+docker compose up -d api
+docker compose exec -T api tar -xzf - -C /data/contracts < local-backups/contracts.tar.gz
+```
+
+Never use `docker compose down -v` to restart or upgrade the stack; that removes persisted volumes. Verify the app and uploaded files after a restore.
 
 ## Seed local demo data
 
@@ -64,7 +85,7 @@ Create the optional local administrator with `docker compose exec api python -m 
 
 ## Production configuration
 
-Set `APP_ENV=production` in the deployment environment. The API then refuses to start without an explicit remote `DATABASE_URL` with a strong password, an explicit `CORS_ORIGINS` allowlist, a `JWT_SECRET` that is at least 32 characters and is not a development placeholder, and a strong `MYSQL_ROOT_PASSWORD`. Use unique, generated database and bootstrap administrator credentials; do not use the example values from `.env.example` in a deployed environment. Keep MySQL and uploaded files on persistent storage, terminate TLS at the public ingress, and back up both named volumes. The current startup schema updater is intended for this app's existing deployments; a production rollout should use versioned migrations before schema changes.
+Set `APP_ENV=production` in the deployment environment. The API then refuses to start without an explicit remote `DATABASE_URL` with a strong password, an explicit `CORS_ORIGINS` allowlist, a `JWT_SECRET` that is at least 32 characters and is not a development placeholder, and a strong `MYSQL_ROOT_PASSWORD`. Use unique, generated database and bootstrap administrator credentials; do not use the example values from `.env.example` in a deployed environment. Keep MySQL and uploaded files on persistent storage, terminate TLS at the public ingress, and back up both named volumes before upgrades. The API applies versioned Alembic migrations during startup; review migration behavior and take a backup before deploying schema changes.
 
 ## Code layout
 
@@ -86,7 +107,24 @@ For a walkthrough, follow a task from `src/tasks/Board.jsx` to `saveTaskPosition
 
 Run `node tests/workspace.test.js` to check task dependencies, roadmap progress and project status. Run `npm run build` to compile the frontend.
 
-The API routes start in `backend/app/main.py`. The other modules under `backend/app/` handle database models, request schemas, authentication, configuration, file storage and response serialization.
+Authentication, project requests, project lifecycle/delivery steps, teams/invitations, tasks, sprints, contracts, reviews, messaging, notifications, user administration, and cancellations are organized in focused routers under `backend/app/routers/` and registered in `backend/app/main.py`. Shared project/employee/tag authorization checks live in `backend/app/permissions.py`, task assignment/progress helpers in `backend/app/task_utils.py`, and notification creation in `backend/app/notifications.py`; shared models, schemas, configuration, storage, and response serialization remain under `backend/app/`.
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the primary component and API boundaries, their direct consumers, and the owners of shared logic.
+
+## Run the verification suites
+
+```sh
+node tests/apiResponse.test.js
+node tests/workspace.test.js
+npm run build
+API_IMAGE="$(docker compose images -q api)"
+docker run --rm --network none \
+  -v "$PWD:/workspace:ro" -w /workspace \
+  -e PYTHONPATH=/workspace/backend:/app -e DATABASE_URL=sqlite:// \
+  "$API_IMAGE" python -m unittest discover -s backend/tests -v
+```
+
+The Python suite uses isolated SQLite databases for migration compatibility, project lifecycle, task operations, messaging, and task-drafting provider behavior.
 
 ## Workflow represented by the API
 
@@ -100,9 +138,9 @@ The API routes start in `backend/app/main.py`. The other modules under `backend/
 
 ## API areas
 
-`/auth` login, registration, current user · `/users` employee directory and tags · `/projects` projects · `/projects/{id}/teams` team proposals · `/teams/{id}/review` scrum master review and `/teams/{id}/review/owner` owner approval · `/invitations` employee decisions · `/projects/{id}/tasks` task queue · `/projects/{id}/contracts` PDF uploads · `/admin/*` admin review and controls.
+`/auth` login, registration, current user · `/users` employee directory and tags · `/projects` project and roadmap data · `/projects/{id}/teams` team proposals · `/teams/{id}/review` Scrum-master review and `/teams/{id}/review/owner` owner approval · `/invitations` employee decisions · `/projects/{id}/tasks` task queue and `/tasks/{id}` task updates, comments, duplication and deletion · `/projects/{id}/sprints` sprint planning and reviews · `/projects/{id}/contracts` contract uploads and signatures · `/employees/{id}/reviews` employee reviews · `/messages/*` conversation delivery · `/notifications` notifications · `/admin/*` user, project, contract, cancellation, and review controls. Routers are organized in `backend/app/routers/` for auth, cancellations, contracts, messaging, notifications, project requests, projects, reviews, sprints, tasks, teams, and user administration.
 
-Passwords are hashed and JWTs expire after 12 hours. Admin accounts are provisioned from environment settings; public registration cannot create an admin. Contract files are stored in the Docker `contracts_data` volume. Database tables are created on API startup; production deployments should replace this with versioned migrations and configure a real AI provider for contract task extraction.
+Passwords are hashed and JWTs expire after 12 hours. Admin accounts are provisioned from environment settings; public registration cannot create an admin. Contract and profile-photo files are stored in the Docker `contracts_data` volume. The API applies Alembic migrations before provisioning accounts and serving requests; `cd backend && alembic upgrade head` can also be used to apply them manually.
 
 ## Deploy on Fly.io
 
@@ -165,7 +203,9 @@ fly deploy --config fly.web.toml
 fly status --app <your-web-app>
 ```
 
-The first API startup creates the schema and the administrator account from the bootstrap secrets. Save the admin email and password in your password manager. The bootstrap password is only used when that email does not already exist.
+The first API startup applies the schema migrations and creates the administrator account from the bootstrap secrets. Save the admin email and password in your password manager. The bootstrap password is only used when that email does not already exist.
+
+Optional task drafting can use an OpenAI-compatible chat-completions endpoint. Set `AI_TASKS_API_URL`, `AI_TASKS_API_KEY`, and `AI_TASKS_MODEL` together in the API environment; when all three are absent, scope is split into local suggestions and saved as non-AI drafts. Partial configuration or provider failures return an error rather than silently presenting local output as generated AI.
 
 ### 3. Attach the custom domain
 

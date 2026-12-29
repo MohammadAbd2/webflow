@@ -226,22 +226,88 @@ export function taskActions({
     return true;
   };
 
+  // Delete a persisted task before removing it from the workspace state.
+  const deleteTask = async (task) => {
+    if (task.serverId) {
+      try {
+        await workspaceRequest(`/tasks/${task.serverId}`, { method: 'DELETE' });
+      } catch (error) {
+        notify(error.message);
+        return false;
+      }
+    }
+    setTasks((old) => old.filter((item) => item.id !== task.id));
+    setSelectedTask((current) => (current?.id === task.id ? null : current));
+    notify(task.serverId ? 'Task deleted.' : 'Task deleted from this preview.');
+    return true;
+  };
+
+  // Duplicate a task in the API or in the clearly local preview workspace.
+  const duplicateTask = async (task) => {
+    if (task.serverId) {
+      try {
+        const result = await workspaceRequest(`/tasks/${task.serverId}/duplicate`, { method: 'POST' });
+        const team = projectTeams[task.project]?.find(
+          (item) => String(item.id) === String(result.team_id),
+        );
+        const duplicate = {
+          ...task,
+          ...result,
+          id: `api-task-${result.id}`,
+          serverId: result.id,
+          title: result.title,
+          status: 'To do',
+          priority: result.priority.replace(/^./, (letter) => letter.toUpperCase()),
+          complexity: result.complexity.replace(/^./, (letter) => letter.toUpperCase()),
+          teamId: result.team_id,
+          label: team?.name || task.label,
+          assignee: null,
+          assigneeName: 'Unassigned',
+          points: result.story_points,
+          estimatedHours: result.estimated_hours,
+          due: result.due_date || 'TBD',
+          sprintId: result.sprint_id || '',
+          projectStepId: result.project_step_id,
+          triggerTaskIds: result.trigger_task_ids || [],
+          comments: 0,
+          commentItems: [],
+        };
+        setTasks((old) => [duplicate, ...old]);
+      } catch (error) {
+        notify(error.message);
+        return false;
+      }
+    } else {
+      setTasks((old) => [
+        {
+          ...task,
+          id: `NS-${Date.now()}`,
+          title: `Copy of ${task.title}`,
+          status: 'To do',
+          assignee: null,
+          assigneeName: 'Unassigned',
+          comments: 0,
+          commentItems: [],
+        },
+        ...old,
+      ]);
+    }
+    notify(task.serverId ? 'Task duplicated.' : 'Task duplicated in this preview.');
+    return true;
+  };
+
   // Create a task for the active project and add it to the queue.
   const addTask = async (data) => {
     const current = projects.find((p) => p.id === activeProject);
     if (current?.serverId && authUser) {
-      const token = localStorage.getItem('stride_token');
       try {
-        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-        const teamResponse = await fetch(`/api/projects/${current.serverId}/teams`, { headers });
-        const teams = teamResponse.ok ? await teamResponse.json() : [];
+        const teams = await workspaceRequest(`/projects/${current.serverId}/teams`);
         const team =
           teams.find((t) => String(t.id) === String(data.teamId)) ||
           teams.find((t) => t.name === data.label || t.discipline === data.label);
-        const response = await fetch(`/api/projects/${current.serverId}/tasks`, {
+        const result = await workspaceRequest(`/projects/${current.serverId}/tasks`, {
           method: 'POST',
-          headers,
-          body: JSON.stringify({
+          data: {
             title: data.title,
             description: data.description || '',
             team_id: team?.id || null,
@@ -252,11 +318,10 @@ export function taskActions({
             due_date: data.due && data.due !== 'TBD' ? data.due : null,
             sprint_id:
               Number.isFinite(Number(data.sprintId)) && data.sprintId ? Number(data.sprintId) : null,
+            project_step_id: data.projectStepId ? Number(data.projectStepId) : null,
             ai_generated: !!data.aiGenerated,
-          }),
+          },
         });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || 'Task could not be created');
         const t = {
           ...data,
           ...result,
@@ -275,6 +340,9 @@ export function taskActions({
           assigneeName: apiPeople.find((p) => p.id === result.assignee_id)?.name || 'Unassigned',
           due: result.due_date || 'TBD',
           sprintId: result.sprint_id || '',
+          projectStepId: result.project_step_id,
+          triggerTaskIds: result.trigger_task_ids || [],
+          estimatedHours: result.estimated_hours,
           comments: 0,
           files: 0,
         };
@@ -301,5 +369,13 @@ export function taskActions({
     }
     return true;
   };
-  return { saveTaskPosition, changeTaskStatus, updateTask, saveTaskWorkflow, addTask };
+  return {
+    saveTaskPosition,
+    changeTaskStatus,
+    updateTask,
+    saveTaskWorkflow,
+    addTask,
+    deleteTask,
+    duplicateTask,
+  };
 }

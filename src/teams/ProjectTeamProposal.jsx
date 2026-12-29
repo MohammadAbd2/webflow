@@ -126,7 +126,8 @@ export function ProjectTeamProposal({ teams, setTeams, rosters, picker }) {
       <div className="form-note">
         <ShieldCheck size={16} />
         <span>
-          The admin reviews the selected teams. Approved members then receive a project invitation.
+          Scrum masters review each proposal first. The admin approves completed proposals before
+          employees receive project invitations.
         </span>
       </div>
     </>

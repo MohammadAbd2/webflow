@@ -3,7 +3,15 @@ import { Activity, ArrowRight, CalendarDays, FolderKanban, MessageSquareText } f
 import { ProjectsPage } from '../projects/ProjectsPage';
 
 // Give clients a quick view of project progress, the next milestone, and completed work.
-export function ClientOverview({ projects, tasks = [], setActiveProject, setView, setModal }) {
+export function ClientOverview({
+  projects,
+  tasks = [],
+  projectTeams,
+  apiPeople,
+  setActiveProject,
+  setView,
+  setModal,
+}) {
   const progress = projects.length
     ? Math.round(projects.reduce((sum, project) => sum + (project.progress || 0), 0) / projects.length)
     : 0;
@@ -74,6 +82,8 @@ export function ClientOverview({ projects, tasks = [], setActiveProject, setView
       <ProjectsPage
         role="Client"
         projects={projects}
+        projectTeams={projectTeams}
+        apiPeople={apiPeople}
         setActiveProject={setActiveProject}
         setView={setView}
         setModal={setModal}

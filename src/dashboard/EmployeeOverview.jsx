@@ -13,10 +13,19 @@ import {
 import { TaskCard } from '../tasks/TaskCard';
 
 // Summarize an employee's current work and show invitations that need a response.
-export function EmployeeOverview({ invites, inviteAction, tasks, setView, setSelectedTask, authUser }) {
+export function EmployeeOverview({
+  invites,
+  inviteAction,
+  invitationsLoading = false,
+  invitationsError = '',
+  tasks,
+  setView,
+  setSelectedTask,
+  authUser,
+}) {
   const completedTasks = tasks.filter((task) => task.status === 'Done').length;
   const activeTasks = tasks.filter((task) => task.status === 'In progress').length;
-  const contributorLevel = authUser?.level || 4;
+  const contributorLevel = authUser?.level || 1;
   const focusTask = tasks.find((task) => task.status === 'In progress') || tasks[0];
 
   return (
@@ -65,7 +74,7 @@ export function EmployeeOverview({ invites, inviteAction, tasks, setView, setSel
           label="Project invitations"
           onClick={() => setView('Invitations')}
           value={String(invites.length).padStart(2, '0')}
-          trend="Review your open invitations"
+          trend={invitationsLoading ? 'Loading invitations…' : 'Review your open invitations'}
         />
       </div>
 
@@ -80,7 +89,11 @@ export function EmployeeOverview({ invites, inviteAction, tasks, setView, setSel
             </div>
           </div>
 
-          {invites.length ? (
+          {invitationsLoading ? (
+            <p className="activity-empty" role="status">Loading invitations…</p>
+          ) : invitationsError ? (
+            <p className="auth-error" role="alert">{invitationsError}</p>
+          ) : invites.length ? (
             invites.map((invite) => (
               <article className="invite-card" key={invite.id}>
                 <div className="invite-project-mark">

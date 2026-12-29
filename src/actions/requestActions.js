@@ -1,4 +1,5 @@
 import { defaultProjectSteps } from '../data/projectSteps';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Manage the handoff from a client request to a project.
 export function requestActions({
@@ -33,13 +34,10 @@ export function requestActions({
       message: data.requestComment || '',
     };
     try {
-      const response = await fetch('/api/project-requests', {
+      const result = await workspaceRequest('/project-requests', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        data: body,
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Could not post project request');
       setApiRequests((old) => [result, ...old.filter((x) => x.id !== result.id)]);
       setModal('');
       switchView('Client requests');
@@ -58,13 +56,10 @@ export function requestActions({
     const token = localStorage.getItem('stride_token');
     if (!token) return;
     try {
-      const response = await fetch(`/api/project-requests/${requestId}/comments`, {
+      const data = await workspaceRequest(`/project-requests/${requestId}/comments`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body }),
+        data: { body },
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || 'Could not post reply');
       setApiRequests((old) =>
         old.map((r) => (r.id === requestId ? { ...r, comments: [...(r.comments || []), data] } : r)),
       );
@@ -79,29 +74,33 @@ export function requestActions({
     const token = localStorage.getItem('stride_token');
     if (!token) return;
     try {
-      const response = await fetch(`/api/project-requests/${requestId}/accept`, {
+      const data = await workspaceRequest(`/project-requests/${requestId}/accept`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || 'Could not accept request');
       const r = data.request,
         pr = data.project;
+      let steps = r.steps?.length ? r.steps : defaultProjectSteps;
+      try {
+        const savedSteps = await workspaceRequest(`/projects/${pr.id}/steps`);
+        if (savedSteps.length) steps = savedSteps;
+      } catch {}
       setApiRequests((old) => old.map((x) => (x.id === requestId ? r : x)));
       setApiProjects((old) => [
-        { ...pr, steps: r.steps?.length ? r.steps : defaultProjectSteps },
+        { ...pr, steps },
         ...old.filter((item) => item.id !== pr.id),
       ]);
       const normalized = {
         id: `api-project-${pr.id}`,
         serverId: pr.id,
+        clientUserId: pr.client_id,
+        ownerUserId: pr.owner_id,
         name: pr.name,
         client: r.client_name,
         description: pr.description,
         owner: authUser.name,
         progress: pr.progress || 0,
         stage: pr.stage || 'Planning',
-        steps: r.steps?.length ? r.steps : defaultProjectSteps,
+        steps,
         due: r.target_date || 'TBD',
         health: 'Owner selected',
         teams: [],

@@ -2,6 +2,7 @@ import Avatar from '../components/Avatar';
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { ClientProfileSettings } from './ClientProfileSettings';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Edit account details and personal workspace preferences.
 export function SettingsPage({ saveProfilePhoto, role, authUser, onSignIn, onSave }) {
@@ -43,24 +44,15 @@ export function SettingsPage({ saveProfilePhoto, role, authUser, onSignIn, onSav
     setBusy(true);
     setFeedback(null);
     try {
-      const response = await fetch('/api/auth/me', {
+      const user = await workspaceRequest('/auth/me', {
         method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('stride_token')}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+        data: {
           username: fields.get('username').trim() || null,
           email: fields.get('email').trim(),
           current_password: fields.get('current_password'),
           new_password: password || null,
-        }),
+        },
       });
-      const user = await response.json();
-      if (!response.ok)
-        throw new Error(
-          typeof user.detail === 'string' ? user.detail : 'Check your username, email, and password.',
-        );
       onSave(user);
       form.reset();
       setFeedback({ text: 'Account settings saved.' });

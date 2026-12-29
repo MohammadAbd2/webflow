@@ -2,6 +2,13 @@ import { useState } from 'react';
 
 const roleLabels = { admin: 'Admin', employee: 'Employee', client: 'Client' };
 
+// Clear the previous account's local workspace before changing sessions.
+function clearCachedWorkspace() {
+  ['webflow_projects', 'webflow_project_teams', 'webflow_tasks'].forEach((key) =>
+    localStorage.removeItem(key),
+  );
+}
+
 // Own the saved account session and sign-in/sign-out transitions.
 export function useAuthentication() {
   const [role, setRole] = useState('Admin');
@@ -15,6 +22,7 @@ export function useAuthentication() {
 
   // Persist the account and return to the overview after a successful login.
   function signIn(user, { notify, switchView, setModal }) {
+    clearCachedWorkspace();
     if (location.pathname === '/documentation') history.replaceState(null, '', '/');
     setAuthUser(user);
     localStorage.setItem('stride_user', JSON.stringify(user));
@@ -26,6 +34,7 @@ export function useAuthentication() {
 
   // Clear the saved credentials and return to the public overview.
   function signOut({ notify, setModal, setView }) {
+    clearCachedWorkspace();
     localStorage.removeItem('stride_token');
     localStorage.removeItem('stride_user');
     setAuthUser(null);

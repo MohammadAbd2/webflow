@@ -1,5 +1,6 @@
 import { projectStatus } from '../projects/projectStatus';
 import { Check, FolderKanban } from 'lucide-react';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Give administrators a focused list of project lifecycle controls.
 export function AdminProjectStatusList({ projects, notify, onChanged }) {
@@ -15,16 +16,10 @@ export function AdminProjectStatusList({ projects, notify, onChanged }) {
     )
       return;
     try {
-      const response = await fetch(`/api/admin/projects/${project.serverId}/status`, {
+      const result = await workspaceRequest(`/admin/projects/${project.serverId}/status`, {
         method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('stride_token')}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ action }),
+        data: { action },
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Could not update project status');
       onChanged(result);
       notify(
         action === 'cancel'

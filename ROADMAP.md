@@ -6,14 +6,20 @@ The goal is to make the source easy for a teammate or teacher to follow. Keep ea
 
 ### Refactor sequence
 
-- [ ] Audit component and API file boundaries and record each export's current consumers.
+- [x] Audit the primary component and API file boundaries and record their direct consumers in `ARCHITECTURE.md`.
 - [x] Move workspace screens into feature folders and import each component directly.
 - [x] Split `TeamWorkflows.jsx` into client requests, team and roster workflows, and project approval modules.
 - [x] Break `App.jsx` into focused hooks for authentication, project loading, task actions, and approval actions; keep `App` responsible for composition and navigation.
-- [ ] Split `backend/app/main.py` into routers by domain: authentication and accounts, projects and requests, teams and invitations, tasks and sprints, contracts and reviews, and messaging and notifications. Keep shared authorization and serialization in their existing modules.
-- [ ] Reformat dense JSX and Python functions, remove unused imports/helpers, and add concise team-style comments at component and function boundaries.
-- [ ] Update README code layout and check every moved import and route registration.
-- [ ] Build the frontend and run the existing backend/integration checks after each extraction batch.
+- [x] Extract authentication and account-session routes into `backend/app/routers/auth.py`, reusing the existing shared authorization and serialization modules.
+- [x] Extract client project-request listing, creation, comments, owner acceptance, and admin management into `backend/app/routers/project_requests.py`.
+- [x] Extract project CRUD, delivery-step, and completion routes into `backend/app/routers/projects.py`, with shared project access checks in `backend/app/permissions.py`.
+- [x] Extract reusable rosters, project teams, invitations, and admin team approvals into `backend/app/routers/teams.py`; share employee and Scrum-master access checks in `backend/app/permissions.py`.
+- [x] Extract task lifecycle and sprint planning/review routes into `backend/app/routers/tasks.py` and `backend/app/routers/sprints.py`; keep shared assignment/progress helpers in `backend/app/task_utils.py`.
+- [x] Extract contract management and employee/project reviews into `backend/app/routers/contracts.py` and `backend/app/routers/reviews.py`.
+- [x] Extract conversation/message delivery and notification reads into `backend/app/routers/messaging.py` and `backend/app/routers/notifications.py`.
+- [x] Reformat the API composition and extracted workflow boundaries, remove obsolete imports/helpers, and document component and function responsibilities.
+- [x] Update README code layout and check all router imports and route registrations.
+- [x] Build the frontend and run the existing backend and Docker HTTP checks after these extraction batches.
 
 ### Frontend progress
 
@@ -37,13 +43,13 @@ Make the client, employee, and admin dashboards reliable views of the same proje
 
 ## Phase 2 — Make project delivery data consistent
 
-- Persist and display project progress per configured step, including correct owner/admin permissions.
+- [x] Persist and display project progress per configured step, including correct owner/admin permissions.
 - [x] Load project teams, employee invitations, and active-project tasks from the API.
 - [x] Load stored contracts and signatures from the API; connect contract signing, amendment requests, and admin review.
 - [x] Connect admin cancellation review to the persisted cancellation queue.
-- [ ] Load project teams, task assignments, contracts, and approval queues consistently across every relevant dashboard.
-- Keep client-visible project status read-only and derive it from server state.
-- Replace sample dashboard totals and activity with API-backed values; show useful empty/loading/error states.
+- [x] Load project teams, task assignments, contracts, and approval queues consistently across every relevant dashboard.
+- [x] Keep client-visible project status derived from server state; reserve client actions for explicit completion confirmation.
+- [x] Replace sample dashboard totals and activity with API-backed values; show useful empty/loading/error states.
 
 ## Phase 3 — Finish task lifecycle integration
 
@@ -53,22 +59,22 @@ Make the client, employee, and admin dashboards reliable views of the same proje
 - [x] Improve employee profile editing and add repeatable local demo accounts/data.
 - [x] Connect signed-in project creation and initial team submission to the API; search for the client account during setup.
 - [x] Complete dark theme contrast for navigation, forms, dialogs, tables, and messaging surfaces.
-- Add task comments/activity, editing, deletion, and duplication APIs with project membership checks.
-- Keep task queue, sprint review, team member task lists, and completion rewards synchronized with server state.
-- Connect AI task drafting to a real provider only when configured; retain a clearly labeled local draft fallback.
+- [x] Add task comments/activity, editing, deletion, and duplication APIs with project membership checks.
+- [x] Keep task queue, sprint review, team member task lists, and completion rewards synchronized with server state.
+- [x] Connect AI task drafting to a real provider only when configured; retain a clearly labeled local draft fallback.
 
 ## Phase 4 — Complete contracts, messaging, notifications, and admin controls
 
 - [x] Load contracts per project, persist signatures/amendment requests, and show admin review decisions.
-- Verify message delivery/read state and notification targets against persisted conversations and user access.
+- [x] Verify message delivery/read state and notification targets against persisted conversations and user access.
 - [x] Connect account types, status, tags, invitations, and approval counts to persisted API data; refresh dependent counts after account and tag changes and clear preview invitations for signed-in accounts.
 
 ## Phase 5 — Reliability, security, and release readiness
 
-- Add versioned database migrations and remove startup-only schema alteration code.
-- Add API and frontend integration coverage for the client → owner → scrum master → admin → employee lifecycle.
-- Review authorization boundaries, data validation, upload limits, and error handling.
-- Document environment setup, Docker/dev URLs, bootstrap credentials, backup, and recovery steps.
+- [x] Add versioned database migrations and remove startup-only schema alteration code.
+- [x] Add API integration coverage for the client → owner → scrum master → admin → employee lifecycle and persisted task workflows.
+- [x] Review authorization boundaries, data validation, upload limits, and error handling.
+- [x] Document environment setup, Docker/dev URLs, bootstrap credentials, backup, and recovery steps.
 
 ## Phase 6 — Current requested improvements
 
@@ -78,7 +84,7 @@ Make the client, employee, and admin dashboards reliable views of the same proje
 - [x] Replace the navbar global search with a cleaner header and finish the dark palette around the brand colors.
 - [x] Present employee profiles as a full-page case-study view with images, descriptions, links, and aligned services/portfolio.
 - [x] Add service-level client reviews after project completion, with admin moderation and rating controls.
-- [ ] Review the remaining authenticated actions for local-only state, permission mismatches, and misleading confirmation.
+- [x] Review authenticated actions for local-only state, permission mismatches, and misleading confirmation; keep local preview actions visibly separate.
 
 ## Working rules
 

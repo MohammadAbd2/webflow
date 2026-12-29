@@ -22,21 +22,29 @@ async function messageRequest(path, options = {}) {
       'Content-Type': 'application/json',
     },
   });
-  const data = await response.json();
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    if (response.ok) throw new Error('The message center returned an invalid response.');
+    data = {};
+  }
   if (!response.ok)
     throw new Error(
       typeof data.detail === 'string'
         ? data.detail
         : 'The message center could not complete your request.',
     );
+  if (!data || typeof data !== 'object')
+    throw new Error('The message center returned an invalid response.');
   return data;
 }
 
 // Load conversations and send messages between workspace members.
-export function Messages({ authUser, notify }) {
+export function Messages({ authUser, notify, initialConversationId = null }) {
   const [directory, setDirectory] = useState([]);
   const [conversations, setConversations] = useState([]);
-  const [activeId, setActiveId] = useState(null);
+  const [activeId, setActiveId] = useState(initialConversationId);
   const [thread, setThread] = useState(null);
   const [search, setSearch] = useState('');
   const [recipientSearch, setRecipientSearch] = useState('');
@@ -49,6 +57,9 @@ export function Messages({ authUser, notify }) {
   const [refresh, setRefresh] = useState(0);
   const active = conversations.find((chat) => chat.id === activeId);
   const messages = thread?.id === activeId ? thread.messages : [];
+  useEffect(() => {
+    if (initialConversationId !== null) setActiveId(initialConversationId);
+  }, [initialConversationId]);
   useEffect(() => {
     if (!picker) return;
     const controller = new AbortController();

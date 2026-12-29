@@ -1,6 +1,7 @@
 import Avatar from '../components/Avatar';
 import { useEffect, useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
+import { workspaceRequest } from '../api/workspaceRequest';
 
 // Search for workspace people and return the selected account.
 export function UserSearchPicker({
@@ -29,17 +30,12 @@ export function UserSearchPicker({
       try {
         let rows;
         if (token) {
-          const endpoint = role === 'employee' || tag ? '/api/employees' : '/api/users';
+          const endpoint = role === 'employee' || tag ? '/employees' : '/users';
           const params = new URLSearchParams({ q: query, limit: '20' });
           if (tag) params.set('tag', tag);
           if (role) params.set('role', role);
           if (teamId) params.set('team_id', teamId);
-          const response = await fetch(`${endpoint}?${params}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          const body = await response.json();
-          if (!response.ok) throw new Error(body.detail || 'People search is unavailable');
-          rows = body;
+          rows = await workspaceRequest(`${endpoint}?${params}`);
         } else {
           // Check whether a search result matches the role required by the picker.
           const roleMatch = (person) =>

@@ -1,6 +1,7 @@
 import Avatar from '../components/Avatar';
 import { useEffect, useState } from 'react';
 import { people } from '../data/people';
+import { workspaceRequest } from '../api/workspaceRequest';
 import {
   ArrowRight,
   Check,
@@ -53,13 +54,8 @@ export function EmployeeProfile({
   const [photo, setPhoto] = useState(p?.profile_photo_url || '');
   useEffect(() => {
     if (remote || !/^[0-9]+$/.test(String(id))) return;
-    const token = localStorage.getItem('stride_token');
-    if (!token) return;
     let active = true;
-    fetch(`/api/employees?q=${encodeURIComponent(id)}&limit=1`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => (r.ok ? r.json() : []))
+    workspaceRequest(`/employees?q=${encodeURIComponent(id)}&limit=1`)
       .then((rows) => {
         if (active) setFetchedPerson(rows.find((user) => String(user.id) === String(id)) || null);
       })
@@ -75,11 +71,9 @@ export function EmployeeProfile({
     setPhotoUrl(p.profile_photo_url || '');
   }, [id, p?.id]);
   useEffect(() => {
-    const token = localStorage.getItem('stride_token');
-    if (!token || !/^[0-9]+$/.test(String(id))) return;
+    if (!localStorage.getItem('stride_token') || !/^[0-9]+$/.test(String(id))) return;
     let active = true;
-    fetch(`/api/employees/${id}/reviews`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : []))
+    workspaceRequest(`/employees/${id}/reviews`)
       .then((rows) => {
         if (active) setReviews(rows);
       })

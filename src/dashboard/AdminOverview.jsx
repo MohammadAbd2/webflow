@@ -2,6 +2,7 @@ import Stat from '../components/Stat';
 import Avatar from '../components/Avatar';
 import Progress from '../components/Progress';
 import ActivityFeed from '../components/ActivityFeed';
+import EmptyState from '../components/EmptyState';
 import {
   Activity,
   ArrowRight,
@@ -20,12 +21,15 @@ export function AdminOverview({
   apiPeople,
   approvalCount,
   authUser,
+  accountTotals,
   tasks,
   setActiveProject,
   canStartProject,
   setModal,
   contractFiles,
   cancellationRequests,
+  workspaceLoading,
+  workspaceError,
 }) {
   return (
     <>
@@ -41,21 +45,21 @@ export function AdminOverview({
               (p) =>
                 p.teamSetupStatus === 'Approved' &&
                 !p.completedAt &&
-                p.cancellationStatus !== 'Cancelled',
+                !['Cancelled', 'approved'].includes(p.cancellationStatus),
             ).length,
           ).padStart(2, '0')}
-          trend="Approved for delivery"
+          trend={workspaceLoading ? 'Loading projects…' : 'Approved for delivery'}
         />
         <Stat
           icon={Users}
           tint="blue"
           label="Team members"
           onClick={() => switchView('People & teams')}
-          value={String(apiPeople.filter((person) => person.role === 'employee').length).padStart(
+          value={String(accountTotals?.employee ?? apiPeople.filter((person) => person.role === 'employee').length).padStart(
             2,
             '0',
           )}
-          trend="Active employee accounts"
+          trend="Employee accounts"
         />
         <Stat
           icon={ShieldCheck}
@@ -99,7 +103,7 @@ export function AdminOverview({
               <span>HEALTH</span>
               <span />
             </div>
-            {projects.map((p) => (
+            {projects.length ? projects.map((p) => (
               <button
                 className="project-row"
                 key={p.id}
@@ -134,7 +138,13 @@ export function AdminOverview({
                 </span>
                 <MoreHorizontal size={18} className="row-more" />
               </button>
-            ))}
+            )) : (
+              <EmptyState
+                icon={FolderKanban}
+                title={workspaceLoading ? 'Loading projects' : 'No projects available'}
+                text={workspaceError || 'Projects you can access will appear here.'}
+              />
+            )}
           </div>
           {canStartProject && (
             <button className="new-project-row" onClick={() => setModal('project')}>

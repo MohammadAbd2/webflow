@@ -3,13 +3,19 @@ import { workspaceRequest } from '../api/workspaceRequest';
 import { roadmapStageMetrics } from './roadmapStageMetrics';
 
 // Let authorized project participants update roadmap stage progress.
-export function RoadmapControls({ project, authUser, tasks, notify }) {
+export function RoadmapControls({ project, authUser, teams = [], tasks, notify }) {
   const [steps, setSteps] = useState(project.steps || []);
   const [busy, setBusy] = useState(null);
   useEffect(() => setSteps(project.steps || []), [project.id, project.steps]);
+  const isProjectOwner =
+    String(project.ownerUserId) === String(authUser?.id) && authUser?.tags?.includes('product_owner');
+  const leadsProjectTeam = teams.some(
+    (team) => String(team.lead ?? team.scrumMasterId) === String(authUser?.id),
+  );
   const canManage =
     authUser?.role === 'admin' ||
-    (authUser?.role === 'employee' && authUser.tags?.includes('scrum_master'));
+    (authUser?.role === 'employee' &&
+      (isProjectOwner || (authUser.tags?.includes('scrum_master') && leadsProjectTeam)));
 
   // Save a roadmap stage’s new completion percentage.
   const setProgress = async (step, index, progress) => {
@@ -41,10 +47,10 @@ export function RoadmapControls({ project, authUser, tasks, notify }) {
       <div className="panel-heading">
         <div>
           <h2>Delivery roadmap</h2>
-          <p>Stage progress is calculated from its tagged task-board tasks.</p>
+          <p>Stage progress follows its tagged tasks; empty stages can be updated by project managers.</p>
         </div>
         <span className="roadmap-access">
-          {canManage ? 'Scrum master controls' : 'Project progress'}
+          {canManage ? 'Manager access' : 'Project progress'}
         </span>
       </div>
       <div className="roadmap-stage-list">
@@ -86,7 +92,7 @@ export function RoadmapControls({ project, authUser, tasks, notify }) {
                   {status === 'done' ? 'Done' : status === 'in_progress' ? 'In progress' : 'To do'}
                 </span>
               </div>
-              {canManage && (
+              {canManage && !stageTasks.length && (
                 <div className="roadmap-status-actions">
                   <button
                     type="button"
