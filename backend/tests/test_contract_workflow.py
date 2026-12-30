@@ -1,9 +1,9 @@
-import unittest
 import asyncio
+import unittest
 from datetime import date, timedelta
 from io import BytesIO
-from tempfile import TemporaryDirectory
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -13,7 +13,16 @@ from sqlalchemy.pool import StaticPool
 from starlette.datastructures import Headers, UploadFile
 
 from app.db import Base
-from app.models import Contract, ContractSignature, Notification, Project, Sprint, Team, TeamMember, User
+from app.models import (
+    Contract,
+    ContractSignature,
+    Notification,
+    Project,
+    Sprint,
+    Team,
+    TeamMember,
+    User,
+)
 from app.routers.contracts import list_contracts, sign_contract, upload_contract
 from app.routers.sprints import start_sprint
 from app.routers.tasks import create_task, update_task_status

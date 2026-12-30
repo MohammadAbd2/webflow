@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base
-from app.models import Project, ProjectRequest, Team, TeamMember, User
-from app.routers.projects import update_project_completion
+from app.models import Project, ProjectRequest, TeamMember, User
 from app.routers.project_requests import accept_project_request, create_project_request
+from app.routers.projects import update_project_completion
 from app.routers.reviews import review_employee
 from app.routers.tasks import create_task
 from app.routers.teams import add_project_teams, approve_setup, respond_invitation, review_team

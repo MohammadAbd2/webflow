@@ -14,12 +14,10 @@ Sign-in, registration, notifications, direct/support messaging, authenticated PD
 ## Run the full Docker stack
 
 ```sh
-cp .env.example .env
-# Change the passwords and JWT secret in .env
 ./scripts/docker-up.sh
 ```
 
-Open `http://localhost:8080`. The API docs are available at `http://localhost:8000/docs`. The initial admin is created from `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` when the API first starts. Set strong values before starting a shared environment.
+The checked-in `.env.example` documents the available settings. No separate `.env` is required for local development; Compose uses local-only defaults unless you export overrides before starting the stack. Open `http://localhost:8080`. The API docs are available at `http://localhost:8000/docs`. The initial admin is created from `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` when the API first starts. Set strong values before starting a shared environment.
 
 Docker uses the named volumes `webflow_mysql_data` and `webflow_contracts_data`, preserving data across rebuilds. `./scripts/docker-up.sh` also creates these volumes for a fresh setup.
 
@@ -52,7 +50,7 @@ To populate a local development database with searchable demo clients, product o
 docker compose exec api python -m app.seed_demo
 ```
 
-The seed is idempotent and is never run automatically. Demo accounts use `WebflowDemo123!` by default; override `WEBFLOW_DEMO_PASSWORD` in `.env` before seeding. Example accounts include `demo.admin@example.com`, `demo.owner@example.com`, `demo.scrum@example.com`, `demo.frontend@example.com`, and `demo.client@example.com`. This shared password is for local testing only.
+The seed is idempotent and is never run automatically. Demo accounts use `WebflowDemo123!` by default; override `WEBFLOW_DEMO_PASSWORD` in the environment before starting the API and seeding. Example accounts include `demo.admin@example.com`, `demo.owner@example.com`, `demo.scrum@example.com`, `demo.frontend@example.com`, and `demo.client@example.com`. This shared password is for local testing only.
 
 ## Test dashboards and project workflows with mock accounts
 
@@ -62,7 +60,7 @@ Seed the local Docker database with demo accounts and mock projects:
 docker compose exec api python -m app.seed_demo
 ```
 
-Every seeded account uses the value of `WEBFLOW_DEMO_PASSWORD`. In a fresh local `.env`, this defaults to `WebflowDemo123!`. You can change it before seeding by setting `WEBFLOW_DEMO_PASSWORD` in `.env`, then running the seeder again; rerunning the seeder updates the password for the demo accounts and keeps the seed data idempotent. Do not use the shared demo password outside local testing.
+Every seeded account uses the value of `WEBFLOW_DEMO_PASSWORD`. In the default local stack, this is `WebflowDemo123!`. You can change it by exporting `WEBFLOW_DEMO_PASSWORD` before starting or recreating the API, then running the seeder again; rerunning the seeder updates the password for the demo accounts and keeps the seed data idempotent. Do not use the shared demo password outside local testing.
 
 | Email | Role to test | Useful areas |
 | --- | --- | --- |
@@ -89,7 +87,7 @@ Set `APP_ENV=production` in the deployment environment. The API then refuses to 
 
 ## Code layout
 
-Start with `src/main.jsx`, which mounts React. In `src/App.jsx`, follow the selected view to see which screen receives the current user, project and actions.
+Start with `src/main.tsx`, which mounts React. In `src/App.tsx`, follow the selected view to see which screen receives the current user, project and actions.
 
 | Folder | Responsibility |
 | --- | --- |
@@ -101,11 +99,11 @@ Start with `src/main.jsx`, which mounts React. In `src/App.jsx`, follow the sele
 | `src/hooks/`, `src/actions/` and `src/api/` | Loading, browser storage, updates and shared API requests |
 | `src/data/` and `src/utils/` | Preview data, default project steps and formatting helpers |
 
-`App.jsx` composes the active screen and navigation. `useAuthentication` owns the saved account session, `useWorkspaceSync` loads persisted workspace data, `useTaskActions` coordinates task mutations, and `useApprovalActions` groups contract and team decisions. The action implementations remain under `src/actions/` so screens and state orchestration do not own API mutation details.
+`App.tsx` owns workspace state and navigation, while `src/dashboard/WorkspaceOverview.tsx` composes the welcome panel with the dashboard for the active role. `useAuthentication` owns the saved account session, `useWorkspaceSync` loads persisted workspace data, `useTaskActions` coordinates task mutations, and `useApprovalActions` groups contract and team decisions. The action implementations remain under `src/actions/` so screens and state orchestration do not own API mutation details.
 
-For a walkthrough, follow a task from `src/tasks/Board.jsx` to `saveTaskPosition` in `src/actions/taskActions.js`. The action updates the column positions and calls `applyTaskTriggers` to mark linked tasks. The workspace also calls this helper when it first loads tasks. Both the single-task and bulk planning forms use `src/sprints/SprintSelect.jsx`.
+For a walkthrough, follow a task from `src/tasks/Board.tsx` to `saveTaskPosition` in `src/actions/taskActions.ts`. The action updates the column positions and calls `applyTaskTriggers` to mark linked tasks. The workspace also calls this helper when it first loads tasks. Both the single-task and bulk planning forms use `src/sprints/SprintSelect.tsx`.
 
-Run `node tests/workspace.test.js` to check task dependencies, roadmap progress and project status. Run `npm run build` to compile the frontend.
+Run `npm test` (Vitest) to check task dependencies, roadmap progress, project status and API response handling. Run `npm run typecheck` to check TypeScript and `npm run build` to compile the frontend.
 
 Authentication, project requests, project lifecycle/delivery steps, teams/invitations, tasks, sprints, contracts, reviews, messaging, notifications, user administration, and cancellations are organized in focused routers under `backend/app/routers/` and registered in `backend/app/main.py`. Shared project/employee/tag authorization checks live in `backend/app/permissions.py`, task assignment/progress helpers in `backend/app/task_utils.py`, and notification creation in `backend/app/notifications.py`; shared models, schemas, configuration, storage, and response serialization remain under `backend/app/`.
 
@@ -114,8 +112,10 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the primary component and API bound
 ## Run the verification suites
 
 ```sh
-node tests/apiResponse.test.js
-node tests/workspace.test.js
+npm test
+npm run typecheck
+npm run lint
+npm run lint:python
 npm run build
 API_IMAGE="$(docker compose images -q api)"
 docker run --rm --network none \
@@ -125,6 +125,7 @@ docker run --rm --network none \
 ```
 
 The Python suite uses isolated SQLite databases for migration compatibility, project lifecycle, task operations, messaging, and task-drafting provider behavior.
+Install the backend development/lint dependencies with `python -m pip install -r backend/requirements-dev.txt` before running `npm run lint:python` locally.
 
 ## Workflow represented by the API
 

@@ -6,7 +6,8 @@ This map records the primary public component and router boundaries used by the 
 
 | Export or boundary | Direct consumer | Responsibility |
 | --- | --- | --- |
-| `App` in `src/App.jsx` | `src/main.jsx` | Compose routes, account state, feature screens, and shared actions. |
+| `App` in `src/App.tsx` | `src/main.tsx` | Compose routes, account state, feature screens, and shared actions. |
+| `WorkspaceOverview` in `src/dashboard/WorkspaceOverview.tsx` | `App` | Compose the welcome message and role-specific dashboard. |
 | `useAuthentication` and `useWorkspaceSync` | `App` | Own session transitions and load/refresh server-backed workspace state. |
 | `projectActions`, `requestActions`, `profileActions`, `teamActions`, `contractActions`, `taskActions` | `App` through `useApprovalActions` or direct hook calls | Keep network mutations outside screens and mirror successful API responses into state. |
 | `ClientOverview`, `EmployeeOverview`, `AdminOverview` | `App` | Role-specific dashboard summaries and entry points. |
@@ -38,6 +39,6 @@ This map records the primary public component and router boundaries used by the 
 
 ## Verification ownership
 
-- `tests/apiResponse.test.js` protects safe frontend response parsing; `tests/workspace.test.js` covers dependency, roadmap, and status helpers.
+- `tests/apiResponse.test.ts` protects safe frontend response parsing; `tests/workspace.test.ts` covers dependency, roadmap, and status helpers.
 - `backend/tests/test_migrations.py` covers fresh and legacy schemas; the other Python tests exercise project lifecycle, task operations, provider fallback, and message delivery/read behavior.
 - `README.md` documents the local stack, optional task-drafting provider, and backup/restore steps.

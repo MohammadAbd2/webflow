@@ -8,7 +8,11 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base
 from app.models import Notification, Project, Task, TaskComment, Team, TeamMember, User
 from app.routers.tasks import add_task_comment, delete_task, duplicate_task, list_task_comments
-from app.routers.teams import admin_edit_project_team, invite_project_members, remove_project_team_member
+from app.routers.teams import (
+    admin_edit_project_team,
+    invite_project_members,
+    remove_project_team_member,
+)
 from app.schemas import AdminProjectTeamIn, InviteEmployeesIn, TaskCommentIn
 
 

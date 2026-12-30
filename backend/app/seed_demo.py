@@ -6,17 +6,26 @@ Never run this seeder automatically in production.
 import argparse
 import json
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from sqlalchemy import select
 
 from .db import Base, SessionLocal, engine
 from .models import (
-    Conversation, ConversationMember, Message, Notification,
-    Project, ProjectRequest, ProjectStep, Sprint, Task, Team, TeamMember, User,
+    Conversation,
+    ConversationMember,
+    Message,
+    Notification,
+    Project,
+    ProjectRequest,
+    ProjectStep,
+    Sprint,
+    Task,
+    Team,
+    TeamMember,
+    User,
 )
 from .security import hash_password, verify_password
-
 
 PASSWORD = os.getenv("WEBFLOW_DEMO_PASSWORD", "WebflowDemo123!")
 

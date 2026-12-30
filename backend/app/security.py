@@ -3,13 +3,15 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
-from jose import jwt, JWTError
+
 from fastapi import Depends, HTTPException
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
 from sqlalchemy.orm import Session
+
+from .config import jwt_secret
 from .db import get_db
 from .models import User
-from .config import jwt_secret
 
 SECRET_KEY = jwt_secret()
 ALGORITHM = "HS256"

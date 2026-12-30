@@ -8,7 +8,12 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base
 from app.models import ConversationMember, Message, User
-from app.routers.messaging import create_conversation, get_conversation, list_conversations, send_message
+from app.routers.messaging import (
+    create_conversation,
+    get_conversation,
+    list_conversations,
+    send_message,
+)
 from app.schemas import ConversationIn, MessageIn
 
 

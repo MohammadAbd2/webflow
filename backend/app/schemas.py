@@ -1,6 +1,8 @@
-from typing import Literal
 from datetime import date
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field
+
 
 class RegisterIn(BaseModel):
     name: str

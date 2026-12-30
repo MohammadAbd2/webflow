@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 from pathlib import Path
+
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
@@ -11,20 +12,21 @@ from sqlalchemy import select
 from .config import cors_origins, validate_production_config
 from .db import SessionLocal
 from .models import Project, User, UserTag
-from .security import hash_password
-from .time_utils import utc_now_naive
 from .routers.auth import router as auth_router
 from .routers.cancellations import router as cancellations_router
 from .routers.contracts import router as contracts_router
 from .routers.messaging import router as messaging_router
 from .routers.notifications import router as notifications_router
 from .routers.project_requests import router as project_requests_router
-from .routers.projects import finalize_project, router as projects_router
+from .routers.projects import finalize_project
+from .routers.projects import router as projects_router
 from .routers.reviews import router as reviews_router
 from .routers.sprints import router as sprints_router
 from .routers.tasks import router as tasks_router
 from .routers.teams import router as teams_router
 from .routers.users import router as users_router
+from .security import hash_password
+from .time_utils import utc_now_naive
 
 validate_production_config()
 app = FastAPI(title="Webflow Project Hub API", version="1.0.0")

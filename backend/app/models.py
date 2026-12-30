@@ -1,8 +1,22 @@
-from datetime import datetime, date
-from sqlalchemy import String, Integer, DateTime, Date, Boolean, ForeignKey, Text, Enum, UniqueConstraint, Float
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
+
 from .db import Base
 from .time_utils import utc_now_naive
+
 
 class User(Base):
     __tablename__ = "users"

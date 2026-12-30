@@ -13,7 +13,13 @@ from ..db import get_db
 from ..models import EmployeeReview, Project, ProjectRequest, Task, Team, TeamMember, User, UserTag
 from ..notifications import add_notification
 from ..permissions import can_view_project
-from ..schemas import AdminExperiencePointsIn, EmployeeProfileIn, UserRoleIn, UserStatusIn, UserTagIn
+from ..schemas import (
+    AdminExperiencePointsIn,
+    EmployeeProfileIn,
+    UserRoleIn,
+    UserStatusIn,
+    UserTagIn,
+)
 from ..security import current_user, require_roles
 from ..serializers import account_json, client_label, user_json
 from ..storage import profile_photo_path

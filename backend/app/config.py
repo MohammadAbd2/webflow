@@ -1,6 +1,7 @@
 """Environment-backed settings shared by the API and database layer."""
 
 import os
+
 from sqlalchemy.engine import make_url
 
 

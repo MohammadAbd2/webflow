@@ -1,10 +1,11 @@
 import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from ..db import get_db
 from ..contract_utils import owner_contract_signed
+from ..db import get_db
 from ..models import Project, ProjectStep, Sprint, Task, TaskComment, Team, TeamMember, User
 from ..notifications import add_notification
 from ..permissions import can_manage_project_tasks, can_view_project
