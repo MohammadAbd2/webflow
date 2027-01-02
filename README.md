@@ -46,23 +46,19 @@ Never use `docker compose down -v` to restart or upgrade the stack; that removes
 
 ## Seed local demo data
 
-To populate a local development database with searchable demo clients, product owners, scrum masters, employees, projects, teams, invitations, tasks, sprints, a conversation, notifications, and a sample contract, run:
+To replace local project workflow data with the complete role-based demo workspace, run this only against an isolated development database:
 
 ```sh
-docker compose exec api python -m app.seed_demo
+docker compose exec -T api python -m app.seed_demo --reset-project-data
 ```
 
-The seed is idempotent and is never run automatically. Demo accounts use `WebflowDemo123!` by default; override `WEBFLOW_DEMO_PASSWORD` in the environment before starting the API and seeding. Example accounts include `demo.admin@example.com`, `demo.owner@example.com`, `demo.scrum@example.com`, `demo.frontend@example.com`, and `demo.client@example.com`. This shared password is for local testing only.
+The reset is never run automatically and preserves all user accounts. Demo accounts use `WebflowDemo123!` by default; override `WEBFLOW_DEMO_PASSWORD` in the environment before starting the API and seeding. Example accounts include `demo.admin@example.com`, `demo.owner@example.com`, `demo.scrum@example.com`, `demo.frontend@example.com`, and `demo.client@example.com`. This shared password is for local testing only.
 
 ## Test dashboards and project workflows with mock accounts
 
-Seed the local Docker database with demo accounts and mock projects:
+Use the reset command above to create the full local mock workspace before signing in.
 
-```sh
-docker compose exec api python -m app.seed_demo
-```
-
-Every seeded account uses the value of `WEBFLOW_DEMO_PASSWORD`. In the default local stack, this is `WebflowDemo123!`. You can change it by exporting `WEBFLOW_DEMO_PASSWORD` before starting or recreating the API, then running the seeder again; rerunning the seeder updates the password for the demo accounts and keeps the seed data idempotent. Do not use the shared demo password outside local testing.
+Every seeded account uses the value of `WEBFLOW_DEMO_PASSWORD`. In the default local stack, this is `WebflowDemo123!`. The explicit reset seeder refreshes these demo-account passwords; do not use the shared demo password outside local testing.
 
 | Email | Role to test | Useful areas |
 | --- | --- | --- |
@@ -75,13 +71,13 @@ Every seeded account uses the value of `WEBFLOW_DEMO_PASSWORD`. In the default l
 | `demo.client@example.com` | Client | Client dashboard, project requests, project progress, messages and reviews |
 | `demo.client2@example.com` | Client | A second client account and a separate project workspace |
 
-The mock data includes two approved projects and one project waiting for administrator setup review. Northstar has a downloadable local-only sample owner agreement, recorded client and owner signatures, and final admin approval; its sprint is planned and its tasks are waiting so the Scrum master can start the sprint and an assigned team member can begin work. Lumen has no owner agreement and remains locked, while Harbor demonstrates pending setup review. Tasks use different priorities and assignments, and the seed also creates accepted and pending team memberships, a project request, a conversation, and a notification.
+The mock workspace contains eight projects—four for each demo client—with a project-specific downloadable agreement describing the scope and the product owner's commitments. Agreements cover final approval, signed-awaiting-final-approval, signatures-pending, and admin-review states; projects span discovery through completed, and include planned/active/completed sprints, assigned tasks in varied statuses, comments, reviews, requests, messages, notifications, and cancellation review data. Recent project and task timestamps populate the dashboard and admin-report charts. These generated PDFs are explicitly local demo samples, not legal agreements.
 
 To test the main flows, sign in as the client and open the request and project views. Then sign in as the product owner to review the request and inspect setup. Use the scrum-master account for team and task views, and use team-member accounts to check invitations and assigned work. Finally, sign in as the administrator to review the pending project setup and account controls. Each user can only be signed in at a time in a browser profile, so use a separate private window or sign out between roles.
 
-The seeder adds or updates its named mock records; it repairs only the known legacy Northstar demo agreement and does not replace other owner agreements or delete database content. For a clean demo environment, use a separate local database or Docker volume rather than running destructive database commands against a database containing real data. The optional `--local-admin` mode creates a separate local-only `admin` / `admin` account and should only be used on an isolated development machine.
+The full seeder intentionally deletes existing project workflow data, including projects, tasks, contracts and their stored files, teams, requests, notifications, conversations, and reviews; it preserves all user accounts. It refuses to run in production and requires an explicit reset flag. Use it only with an isolated development database, never against a database containing data you need to keep. The optional `--local-admin` mode creates a separate local-only `admin` / `admin` account and should only be used on an isolated development machine.
 
-Create the optional local administrator with `docker compose exec api python -m app.seed_demo --local-admin`. Sign in with username `admin` and password `admin`. The web container binds to localhost by default. Use these credentials only on a local development stack, and change the password in Settings before exposing it over the network.
+Create the optional local administrator with `docker compose exec -T api python -m app.seed_demo --local-admin`. Sign in with username `admin` and password `admin`. The web container binds to localhost by default. Use these credentials only on a local development stack, and change the password in Settings before exposing it over the network.
 
 ## Production configuration
 
