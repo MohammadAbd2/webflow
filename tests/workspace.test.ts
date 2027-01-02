@@ -10,8 +10,8 @@ import {
 import { contractActions } from '../src/actions/contractActions.ts';
 import {
   contractDisplayStatus,
-  ownerAgreementLockMessage,
-  ownerAgreementReadyForWork,
+  projectContractLockMessage,
+  projectContractReadyForWork,
 } from '../src/contracts/contractStatus.ts';
 import { taskActions } from '../src/actions/taskActions.ts';
 import { applyTaskTriggers } from '../src/tasks/taskTriggers.ts';
@@ -57,7 +57,7 @@ test('a contract with no signatures is not displayed as signed', () => {
   assert.match(html, /PDF · unsigned/);
 });
 
-test('only a finally approved, fully signed owner agreement unlocks work', () => {
+test('only a finally approved, fully signed project contract unlocks work', () => {
   const contract = {
     status: 'approved',
     uploaded_by: 12,
@@ -66,20 +66,20 @@ test('only a finally approved, fully signed owner agreement unlocks work', () =>
     project_owner_id: 12,
   };
 
-  assert.equal(ownerAgreementReadyForWork(contract, 18, 12), true);
-  assert.equal(ownerAgreementReadyForWork({ ...contract, signatures: [{ user_id: 12 }] }, 18, 12), false);
+  assert.equal(projectContractReadyForWork(contract, 18, 12), true);
+  assert.equal(projectContractReadyForWork({ ...contract, signatures: [{ user_id: 12 }] }, 18, 12), false);
   const signedButAwaitingFinalApproval = { ...contract, status: 'signed' };
-  assert.equal(ownerAgreementReadyForWork(signedButAwaitingFinalApproval, 18, 12), false);
+  assert.equal(projectContractReadyForWork(signedButAwaitingFinalApproval, 18, 12), false);
   assert.match(
-    ownerAgreementLockMessage([signedButAwaitingFinalApproval], 18, 12),
+    projectContractLockMessage([signedButAwaitingFinalApproval], 18, 12),
     /final approval from an administrator/,
   );
   const approvalPending = { ...contract, status: 'approved_pending_signatures' };
-  assert.equal(ownerAgreementReadyForWork(approvalPending, 18, 12), false);
+  assert.equal(projectContractReadyForWork(approvalPending, 18, 12), false);
   assert.equal(contractDisplayStatus(approvalPending), 'signed');
 });
 
-test('a signed client proposal explains why an owner agreement is still required', () => {
+test('a signed client-uploaded contract explains that final admin approval is still required', () => {
   const proposal = {
     id: 7,
     version: 1,
@@ -88,10 +88,10 @@ test('a signed client proposal explains why an owner agreement is still required
     signatures: [{ user_id: 8 }, { user_id: 31 }],
   };
 
-  assert.match(ownerAgreementLockMessage([proposal], 31, 8), /signed client proposal does not replace a product-owner agreement/);
+  assert.match(projectContractLockMessage([proposal], 31, 8), /final approval from an administrator/);
 });
 
-test('admins can give final approval to a fully signed owner agreement', () => {
+test('admins can give final approval to a fully signed client-uploaded contract', () => {
   const html = renderToStaticMarkup(
     createElement(Contracts, {
       projects: [],
@@ -104,7 +104,7 @@ test('admins can give final approval to a fully signed owner agreement', () => {
           version: 1,
           status: 'signed',
           signatures: [{ user_id: 18 }, { user_id: 12 }],
-          uploaded_by: 12,
+          uploaded_by: 18,
           project_client_id: 18,
           project_owner_id: 12,
         },
@@ -127,6 +127,7 @@ test('admins can give final approval to a fully signed owner agreement', () => {
   );
 
   assert.match(html, /Approve contract/);
+  assert.doesNotMatch(html, /disabled[^>]*>Approve contract<\/button>/);
 });
 
 test('admins can approve a legacy unsigned owner agreement for signatures', () => {

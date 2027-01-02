@@ -1,6 +1,6 @@
 import Avatar from '../components/Avatar';
 import { useEffect, useState } from 'react';
-import { Mail, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { KeyRound, Mail, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { workspaceRequest } from '../api/workspaceRequest';
 
 // Let administrators find and manage workspace accounts.
@@ -18,6 +18,9 @@ export function PeoplePage({ setView, notify }) {
   const [tagDrafts, setTagDrafts] = useState({});
   const [messages, setMessages] = useState({});
   const [messageOpen, setMessageOpen] = useState(null);
+  const [passwordDrafts, setPasswordDrafts] = useState({});
+  const [passwordOpen, setPasswordOpen] = useState(null);
+  const [passwordBusy, setPasswordBusy] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
@@ -104,6 +107,29 @@ export function PeoplePage({ setView, notify }) {
       notify(active ? 'Account activated' : 'Account suspended');
     } catch (error) {
       notify(error.message);
+    }
+  };
+  // Change an account password without exposing the stored password hash or plaintext value.
+  const changePassword = async (event, user) => {
+    event.preventDefault();
+    const draft = passwordDrafts[user.id] || { password: '', confirm: '' };
+    if (draft.password !== draft.confirm) {
+      notify('The passwords do not match');
+      return;
+    }
+    setPasswordBusy(user.id);
+    try {
+      await workspaceRequest(`/admin/users/${user.id}/password`, {
+        method: 'PATCH',
+        data: { new_password: draft.password },
+      });
+      setPasswordDrafts((old) => ({ ...old, [user.id]: { password: '', confirm: '' } }));
+      setPasswordOpen(null);
+      notify(`Password changed for ${user.name}`);
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      setPasswordBusy(null);
     }
   };
   // Register a new employee tag for the directory.
@@ -324,6 +350,15 @@ export function PeoplePage({ setView, notify }) {
                       <Mail size={14} /> Message
                     </button>
                     <button
+                      className="secondary-button admin-password-toggle"
+                      onClick={() => {
+                        setPasswordDrafts({});
+                        setPasswordOpen((current) => (current === user.id ? null : user.id));
+                      }}
+                    >
+                      <KeyRound size={14} /> Password
+                    </button>
+                    <button
                       className={`secondary-button account-status ${user.active ? '' : 'activate'}`}
                       onClick={() => updateStatus(user, !user.active)}
                     >
@@ -358,6 +393,47 @@ export function PeoplePage({ setView, notify }) {
                         <Mail size={14} /> Send message
                       </button>
                     </div>
+                  )}
+                  {passwordOpen === user.id && (
+                    <form className="admin-password-compose" onSubmit={(event) => changePassword(event, user)}>
+                      <label>
+                        New password
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          minLength={8}
+                          maxLength={256}
+                          required
+                          value={passwordDrafts[user.id]?.password || ''}
+                          onChange={(event) =>
+                            setPasswordDrafts((old) => ({
+                              ...old,
+                              [user.id]: { ...old[user.id], password: event.target.value },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Confirm password
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          minLength={8}
+                          maxLength={256}
+                          required
+                          value={passwordDrafts[user.id]?.confirm || ''}
+                          onChange={(event) =>
+                            setPasswordDrafts((old) => ({
+                              ...old,
+                              [user.id]: { ...old[user.id], confirm: event.target.value },
+                            }))
+                          }
+                        />
+                      </label>
+                      <button className="primary-button" type="submit" disabled={passwordBusy === user.id}>
+                        <KeyRound size={14} /> {passwordBusy === user.id ? 'Saving…' : 'Save password'}
+                      </button>
+                    </form>
                   )}
                 </article>
               ))}

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..contract_utils import owner_contract_readiness_error
+from ..contract_utils import project_contract_readiness_error
 from ..db import get_db
 from ..models import Project, Sprint, User
 from ..permissions import can_manage_project_tasks, can_view_project
@@ -107,7 +107,7 @@ def start_sprint(
     )
     if earlier:
         raise HTTPException(409, "Complete earlier sprints before starting this sprint")
-    contract_error = owner_contract_readiness_error(db, project)
+    contract_error = project_contract_readiness_error(db, project)
     if contract_error:
         raise HTTPException(409, contract_error)
     sprint.status = "active"
@@ -140,7 +140,7 @@ def reopen_sprint(
         raise HTTPException(409, "Only a closed sprint can be reopened")
     if db.scalar(select(Sprint.id).where(Sprint.project_id == project_id, Sprint.status == "active")):
         raise HTTPException(409, "Close the active sprint before reopening another sprint")
-    contract_error = owner_contract_readiness_error(db, project)
+    contract_error = project_contract_readiness_error(db, project)
     if contract_error:
         raise HTTPException(409, contract_error)
     sprint.status = "active"

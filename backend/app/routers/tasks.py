@@ -4,11 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from ..contract_utils import owner_contract_approved, owner_contract_readiness_error
+from ..contract_utils import project_contract_approved, project_contract_readiness_error
 from ..db import get_db
 from ..models import Project, ProjectStep, Sprint, Task, TaskComment, Team, TeamMember, User
 from ..notifications import add_notification
-from ..permissions import can_manage_project_tasks, can_view_project
+from ..permissions import can_manage_project_tasks, can_view_project, is_tagged
 from ..schemas import TaskCommentIn, TaskDraftIn, TaskIn, TaskSprintIn, TaskUpdateIn, TaskWorkflowIn
 from ..security import current_user, require_roles
 from ..serializers import task_json
@@ -225,16 +225,19 @@ def create_task(
     project = db.get(Project, project_id)
     if not project:
         raise HTTPException(404, "Project not found")
-    if project.setup_status != "approved":
+    can_plan_during_setup = user.role == "admin" or (
+        user.role == "employee" and user.id == project.owner_id and is_tagged(user, "product_owner")
+    )
+    if project.setup_status != "approved" and not can_plan_during_setup:
         raise HTTPException(409, "Admin must approve the project setup before tasks can be assigned")
-    contract_cleared = owner_contract_approved(db, project)
+    contract_cleared = project_contract_approved(db, project)
     sprint = db.get(Sprint, data.sprint_id) if data.sprint_id is not None else None
     if data.sprint_id is not None and (not sprint or sprint.project_id != project_id):
         raise HTTPException(400, "Sprint must belong to this project")
     if sprint and sprint.status == "completed":
         raise HTTPException(409, "Tasks cannot be added to a completed sprint")
     work_unlocked = contract_cleared and (sprint is None or sprint.status == "active")
-    contract_error = owner_contract_readiness_error(db, project) if data.project_step_id is not None else None
+    contract_error = project_contract_readiness_error(db, project) if data.project_step_id is not None else None
     if contract_error:
         raise HTTPException(
             409,
@@ -465,7 +468,7 @@ def update_task_status(
                 raise HTTPException(409, "You already have an active task")
             task.assignee_id = user.id
     if status in {"in_progress", "in_review", "done"}:
-        contract_error = owner_contract_readiness_error(db, project)
+        contract_error = project_contract_readiness_error(db, project)
         if contract_error:
             raise HTTPException(409, contract_error)
     if status == "done" and not task.completion_rewarded and task.assignee_id:
@@ -506,7 +509,7 @@ def update_task_workflow(
     if is_assignee and not can_manage and data.project_step_id != task.project_step_id:
         raise HTTPException(403, "Only an administrator, project owner, or project scrum master can change roadmap stages")
     if task.sprint_id and data.project_step_id != task.project_step_id:
-        contract_error = owner_contract_readiness_error(db, project)
+        contract_error = project_contract_readiness_error(db, project)
         if contract_error:
             raise HTTPException(409, contract_error)
     if data.project_step_id is not None:

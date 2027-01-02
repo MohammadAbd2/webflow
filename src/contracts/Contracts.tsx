@@ -262,10 +262,9 @@ export function Contracts({
           const canFinalizeApproval =
             role === 'Admin' &&
             ['signed', 'approved_pending_signatures'].includes(contract.status) &&
-            isOwnerAgreement &&
             hasBothSignatures;
           const showFinalApproval =
-            role === 'Admin' && isOwnerAgreement && contract.status !== 'approved';
+            role === 'Admin' && contract.status !== 'approved';
           const finalApprovalGuidance = ['signed', 'approved_pending_signatures'].includes(contract.status)
             ? 'Both the client and product owner must sign before final approval.'
             : 'Approve for signatures first, then collect both signatures.';

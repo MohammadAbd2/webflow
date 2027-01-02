@@ -128,7 +128,7 @@ export function contractActions({
         ),
       );
       setModal('');
-      notify('PDF submitted for admin review · work starts after both parties sign and an admin approves the owner agreement');
+      notify('PDF submitted for admin review · both parties must sign before final admin approval unlocks work');
       return true;
     } catch (error) {
       notify(error.message === 'Failed to fetch' ? 'Cannot reach the API.' : error.message);

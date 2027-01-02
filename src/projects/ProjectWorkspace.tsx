@@ -7,8 +7,8 @@ import { people } from '../data/people';
 import { ArrowRight, Bell, Check, FileText, Plus, Settings2, Users, X } from 'lucide-react';
 import { ProjectCompletionControls } from './ProjectCompletionControls';
 import {
-  ownerAgreementLockMessage,
-  ownerAgreementReadyForWork,
+  projectContractLockMessage,
+  projectContractReadyForWork,
 } from '../contracts/contractStatus';
 import { ProjectReviews } from './ProjectReviews';
 import { roadmapStageMetrics } from './roadmapStageMetrics';
@@ -58,15 +58,14 @@ export function ProjectWorkspace({
     (authUser?.role === 'employee' &&
       authUser.id === project.ownerUserId &&
       authUser.tags?.includes('product_owner'));
-  const latestOwnerContract = [...projectContracts]
-    .filter((contract) => String(contract.uploaded_by) === String(project.ownerUserId))
+  const latestProjectContract = [...projectContracts]
     .sort((left, right) => Number(right.version) - Number(left.version) || Number(right.id) - Number(left.id))[0];
-  const contractApproved = ownerAgreementReadyForWork(
-    latestOwnerContract,
+  const contractApproved = projectContractReadyForWork(
+    latestProjectContract,
     project.clientUserId,
     project.ownerUserId,
   );
-  const contractLockMessage = ownerAgreementLockMessage(
+  const contractLockMessage = projectContractLockMessage(
     projectContracts,
     project.clientUserId,
     project.ownerUserId,

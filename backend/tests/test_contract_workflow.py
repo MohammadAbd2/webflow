@@ -18,19 +18,21 @@ from app.models import (
     ContractSignature,
     Notification,
     Project,
+    ProjectStep,
     Sprint,
     Team,
     TeamMember,
     User,
 )
 from app.routers.contracts import list_contracts, review_contract, sign_contract, upload_contract
+from app.routers.projects import update_step_progress
 from app.routers.sprints import start_sprint
 from app.routers.tasks import create_task, update_task_status
 from app.schemas import ContractReviewIn, TaskIn
 
 
 class ContractWorkflowTests(unittest.TestCase):
-    """Verify delivery is locked until the owner-issued agreement is signed and approved."""
+    """Verify delivery is locked until the latest project contract is signed and approved."""
 
     def setUp(self):
         """Create isolated users, a project, and a delivery team for each test."""
@@ -203,8 +205,8 @@ class ContractWorkflowTests(unittest.TestCase):
         started_task = update_task_status(task["id"], "in_progress", db=self.db, user=team_member)
         self.assertEqual(started_task["status"], "in_progress")
 
-    def test_delivery_stays_locked_when_owner_has_not_uploaded_an_agreement(self):
-        """A signed client proposal alone cannot authorize task or sprint starts."""
+    def test_admin_can_approve_signed_client_contract_and_unlock_delivery(self):
+        """Admin final approval makes a fully signed client-uploaded contract sufficient."""
         client_proposal = Contract(
             project_id=self.project.id,
             uploaded_by=self.client.id,
@@ -230,30 +232,135 @@ class ContractWorkflowTests(unittest.TestCase):
         self.db.commit()
         task = create_task(
             self.project.id,
-            TaskIn(title="Locked until agreement", team_id=self.team.id, assignee_id=self.owner.id),
+            TaskIn(title="Start delivery", team_id=self.team.id),
             self.db,
             self.owner,
         )
 
-        with self.assertRaises(HTTPException) as error:
-            update_task_status(task["id"], "in_progress", db=self.db, user=self.owner)
-        self.assertEqual(error.exception.status_code, 409)
-        self.assertIn("client proposal does not replace it", error.exception.detail)
-        with self.assertRaises(HTTPException) as error:
-            start_sprint(self.project.id, sprint.id, self.db, self.owner)
-        self.assertEqual(error.exception.status_code, 409)
-        self.assertIn("client proposal does not replace it", error.exception.detail)
         admin = User(name="Admin", email="admin@example.test", password_hash="hash", role="admin")
         self.db.add(admin)
         self.db.commit()
+
+        approved = review_contract(
+            client_proposal.id,
+            ContractReviewIn(approved=True),
+            self.db,
+            admin,
+        )
+        self.assertEqual(approved["status"], "approved")
+        self.assertEqual(start_sprint(self.project.id, sprint.id, self.db, admin)["status"], "active")
+        self.assertEqual(
+            update_task_status(task["id"], "in_progress", db=self.db, user=admin)["status"],
+            "in_progress",
+        )
+
+    def test_owner_and_admin_can_create_tasks_before_team_setup_approval(self):
+        """Allow project owners and administrators to plan tasks during team review."""
+        self.project.setup_status = "pending_team_review"
+        approved_contract = Contract(
+            project_id=self.project.id,
+            uploaded_by=self.client.id,
+            filename="admin-approved-client-contract.pdf",
+            storage_path="/tmp/admin-approved-client-contract.pdf",
+            version=1,
+            status="approved",
+        )
+        admin = User(name="Admin", email="admin@example.test", password_hash="hash", role="admin")
+        team_member = User(
+            name="Team Member",
+            email="member@example.test",
+            password_hash="hash",
+            role="employee",
+        )
+        self.db.add_all([admin, team_member, approved_contract])
+        self.db.flush()
+        self.db.add(
+            TeamMember(team_id=self.team.id, user_id=team_member.id, invitation_status="accepted")
+        )
+        self.db.add_all(
+            [
+                ContractSignature(contract_id=approved_contract.id, user_id=self.client.id),
+                ContractSignature(contract_id=approved_contract.id, user_id=self.owner.id),
+            ]
+        )
+        self.db.commit()
+
+        owner_task = create_task(
+            self.project.id,
+            TaskIn(title="Owner planning task", team_id=self.team.id),
+            self.db,
+            self.owner,
+        )
+        admin_task = create_task(
+            self.project.id,
+            TaskIn(title="Admin planning task", team_id=self.team.id),
+            self.db,
+            admin,
+        )
+        self.assertEqual(owner_task["title"], "Owner planning task")
+        self.assertEqual(admin_task["title"], "Admin planning task")
+        self.assertEqual(
+            update_task_status(owner_task["id"], "in_progress", db=self.db, user=self.owner)["status"],
+            "in_progress",
+        )
+        self.assertEqual(
+            update_task_status(admin_task["id"], "in_progress", db=self.db, user=admin)["status"],
+            "in_progress",
+        )
+
         with self.assertRaises(HTTPException) as error:
-            review_contract(
-                client_proposal.id,
-                ContractReviewIn(approved=True),
+            create_task(
+                self.project.id,
+                TaskIn(title="Member task", team_id=self.team.id),
                 self.db,
-                admin,
+                team_member,
             )
         self.assertEqual(error.exception.status_code, 409)
+
+    def test_product_owner_can_start_sprint_after_admin_final_approval(self):
+        """Let the project owner start a sprint after an admin approves the signed contract."""
+        contract = Contract(
+            project_id=self.project.id,
+            uploaded_by=self.client.id,
+            filename="approved-client-contract.pdf",
+            storage_path="/tmp/approved-client-contract.pdf",
+            version=1,
+            status="approved",
+        )
+        sprint = Sprint(
+            project_id=self.project.id,
+            name="Owner sprint",
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=13),
+        )
+        self.db.add_all([contract, sprint])
+        self.db.flush()
+        self.db.add_all(
+            [
+                ContractSignature(contract_id=contract.id, user_id=self.client.id),
+                ContractSignature(contract_id=contract.id, user_id=self.owner.id),
+            ]
+        )
+        self.db.commit()
+
+        result = start_sprint(self.project.id, sprint.id, self.db, self.owner)
+
+        self.assertEqual(result["status"], "active")
+
+    def test_admin_can_update_project_stages_during_team_setup(self):
+        """Keep roadmap controls available to project administrators during setup."""
+        self.project.setup_status = "pending_team_review"
+        step = ProjectStep(project_id=self.project.id, name="Planning", position=0)
+        admin = User(name="Admin", email="admin@example.test", password_hash="hash", role="admin")
+        self.db.add_all([step, admin])
+        self.db.commit()
+
+        result = update_step_progress(self.project.id, step.id, 50, self.db, admin)
+
+        self.assertEqual(result["progress"], 50)
+        self.assertEqual(self.project.stage, "Planning")
+        owner_result = update_step_progress(self.project.id, step.id, 100, self.db, self.owner)
+        self.assertEqual(owner_result["progress"], 100)
 
     def test_both_signatures_do_not_unlock_sprint_before_final_admin_approval(self):
         """Require final admin approval even when both signatures are already recorded."""

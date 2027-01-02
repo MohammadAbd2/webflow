@@ -241,7 +241,7 @@ def review_contract(
     db: Session = Depends(get_db),
     admin: User = Depends(require_roles("admin")),
 ):
-    """Approve a contract for signatures or finalize an already signed owner agreement."""
+    """Approve a contract for signatures or finalize a fully signed project contract."""
     contract = db.get(Contract, contract_id)
     if not contract:
         raise HTTPException(404, "Contract not found")
@@ -250,8 +250,6 @@ def review_contract(
         if contract.status == "approved":
             return {"id": contract.id, "status": contract.status}
         if contract.status in {"signed", "approved_pending_signatures"}:
-            if contract.uploaded_by != project.owner_id:
-                raise HTTPException(409, "Only the product owner's agreement can be approved for delivery")
             signed_user_ids = set(
                 db.scalars(
                     select(ContractSignature.user_id).where(ContractSignature.contract_id == contract.id)
@@ -263,7 +261,7 @@ def review_contract(
                 raise HTTPException(409, "Both the client and product owner must sign before final approval")
             contract.status = "approved"
             title = "Signed project contract approved"
-            body = f"The fully signed product owner agreement for {project.name} is approved for delivery."
+            body = f"The fully signed project contract for {project.name} is approved for delivery."
         elif contract.status in {"pending_admin_review", "amendment_requested", "changes_requested"} or (
             contract.status == "unsigned" and contract.uploaded_by == project.owner_id
         ):

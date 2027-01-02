@@ -134,9 +134,9 @@ Install the backend development/lint dependencies with `python -m pip install -r
 - A client or employee creates a project and selects a project owner.
 - The client posts a project request to product owners or selects a specific owner. The owner accepts and proposes steps and teams.
 - Each team has one tagged scrum master. Scrum masters confirm or suggest member edits; the owner accepts edits before admin review.
-- An admin approves project setup. Task assignment is blocked until approval.
+- An admin approves project setup. Admins and tagged project owners may create planning tasks while the team proposal is still in review.
 - Employees accept or decline invitations. A member can only work on one active task; task assignment can choose the highest level available for complex work.
-- The latest product-owner agreement must be approved for signatures, signed by the client and owner, and finally approved by an administrator before a sprint or task can enter active delivery.
+- The latest project contract must be approved for signatures, signed by the client and owner, and finally approved by an administrator before a sprint or task can enter active delivery.
 - Clients and project teams can see project contracts. PDF uploads and amendments are tracked, and admin review is required before an amendment is active.
 - A client submits a cancellation request; the project remains active until an admin approves it.
 

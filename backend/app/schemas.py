@@ -20,6 +20,9 @@ class AccountUpdateIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str | None = Field(default=None, min_length=8, max_length=256)
 
+class AdminUserPasswordIn(BaseModel):
+    new_password: str = Field(min_length=8, max_length=256)
+
 class ClientProfileIn(BaseModel):
     organization_name: str = Field(default="", max_length=160)
     phone_number: str = Field(default="", max_length=40)

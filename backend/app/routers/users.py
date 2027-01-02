@@ -15,12 +15,13 @@ from ..notifications import add_notification
 from ..permissions import can_view_project
 from ..schemas import (
     AdminExperiencePointsIn,
+    AdminUserPasswordIn,
     EmployeeProfileIn,
     UserRoleIn,
     UserStatusIn,
     UserTagIn,
 )
-from ..security import current_user, require_roles
+from ..security import current_user, hash_password, require_roles
 from ..serializers import account_json, client_label, user_json
 from ..storage import profile_photo_path
 from ..time_utils import utc_now_naive
@@ -281,6 +282,29 @@ def update_user_status(
     )
     db.commit()
     return {"id": target.id, "active": target.active}
+
+
+@router.patch("/admin/users/{user_id}/password")
+def change_user_password(
+    user_id: int,
+    data: AdminUserPasswordIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles("admin")),
+):
+    """Set an account password using the normal password hashing and notify its owner."""
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    target.password_hash = hash_password(data.new_password)
+    add_notification(
+        db,
+        target.id,
+        "security",
+        "Your password was changed",
+        "An administrator changed your account password. Contact workspace support if you did not expect this.",
+    )
+    db.commit()
+    return {"id": target.id, "password_changed": True}
 
 
 @router.patch("/admin/users/{user_id}/experience")

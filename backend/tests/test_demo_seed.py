@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.contract_utils import owner_contract_readiness_error
+from app.contract_utils import project_contract_readiness_error
 from app.models import Contract, ContractSignature, Project, Sprint, Task, TeamMember, User
 from app.seed_demo import main
 
@@ -61,8 +61,8 @@ class DemoSeedTests(unittest.TestCase):
             with open(agreement.storage_path, "rb") as contract_file:
                 self.assertTrue(contract_file.read(8).startswith(b"%PDF-1.4"))
 
-            self.assertIsNone(owner_contract_readiness_error(db, northstar))
-            self.assertIn("has not been uploaded", owner_contract_readiness_error(db, lumen))
+            self.assertIsNone(project_contract_readiness_error(db, northstar))
+            self.assertIn("must be uploaded", project_contract_readiness_error(db, lumen))
             for project in projects.values():
                 sprint = db.scalar(select(Sprint).where(Sprint.project_id == project.id))
                 self.assertEqual(sprint.status, "planned")

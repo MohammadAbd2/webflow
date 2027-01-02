@@ -153,7 +153,7 @@ html[data-theme='dark'] textarea:focus-visible { outline-color: #74cbd0; }
 .admin-account-filters .directory-search{flex:1}
 .admin-user-row,.admin-review-row{padding:12px;border:1px solid var(--ui-border);border-radius:11px;background:var(--ui-canvas)}
 .admin-user-row.suspended{opacity:.7}
-.admin-user-heading{display:grid;grid-template-columns:auto minmax(120px,1fr) minmax(105px,140px) auto auto;align-items:center;gap:10px}
+.admin-user-heading{display:grid;grid-template-columns:auto minmax(120px,1fr) minmax(105px,140px) auto auto auto;align-items:center;gap:10px}
 .admin-user-heading>span{display:flex;min-width:0;flex-direction:column;gap:4px}
 .admin-user-heading>span b{font-size:13px}
 .admin-user-heading>span small,.admin-review-context small{overflow:hidden;color:var(--ui-muted);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
@@ -163,6 +163,10 @@ html[data-theme='dark'] textarea:focus-visible { outline-color: #74cbd0; }
 .admin-message-compose{display:flex;gap:8px;margin:10px 0 0 44px}
 .admin-message-compose textarea{flex:1;resize:vertical}
 .admin-message-compose .primary-button{align-self:flex-end;white-space:nowrap}
+.admin-password-compose{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:end;gap:9px;margin:10px 0 0 44px}
+.admin-password-compose label{display:grid;gap:5px;color:var(--ui-muted);font-size:11px;font-weight:650}
+.admin-password-compose input{min-width:0;width:100%;padding:9px 10px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface);color:var(--ui-text)}
+.admin-password-compose .primary-button{white-space:nowrap}
 .admin-loading{padding:25px;text-align:center;color:var(--ui-muted);font-size:13px}
 .admin-reviews-panel{margin-top:18px}
 .admin-review-row{display:grid;grid-template-columns:minmax(160px,1fr) minmax(90px,110px) minmax(140px,.8fr) minmax(180px,1.5fr) auto 36px;align-items:center;gap:9px}
@@ -230,7 +234,7 @@ html[data-theme='dark'] .workspace-switch,html[data-theme='dark'] .searchbox,htm
 html[data-theme='dark'] .profile-services-section,html[data-theme='dark'] .profile-portfolio-section,html[data-theme='dark'] .profile-reviews-section{color:#d9d7e9}
 html[data-theme='dark'] .case-study-links a{background:#29263f;color:#c3b9ff;border-color:#494365}
 @media(max-width:900px){.admin-management-grid{grid-template-columns:1fr}.admin-review-row{grid-template-columns:1fr 1fr}.admin-review-context,.admin-review-comment{grid-column:1/-1}.case-study-hero{grid-template-columns:1fr}.case-study-image,.case-study-image>img,.case-study-image-placeholder{min-height:270px}}
-@media(max-width:650px){.admin-user-heading{grid-template-columns:auto minmax(0,1fr) auto}.admin-user-heading select{grid-column:2}.admin-message-toggle,.account-status{grid-row:2}.admin-user-tags,.admin-message-compose{margin-left:0}.admin-tag-row{grid-template-columns:1fr auto 36px}.admin-tag-row code,.admin-tag-row small{display:none}.admin-review-row{grid-template-columns:1fr 1fr}.employee-profile-dialog.profile-page{padding:24px 16px}.profile-service-row{align-items:flex-start;flex-direction:column}.case-study-image,.case-study-image>img,.case-study-image-placeholder{min-height:220px}}
+@media(max-width:650px){.admin-user-heading{grid-template-columns:auto minmax(0,1fr) auto}.admin-user-heading select{grid-column:2}.admin-message-toggle,.admin-password-toggle,.account-status{grid-row:2}.admin-user-tags,.admin-message-compose,.admin-password-compose{margin-left:0}.admin-password-compose{grid-template-columns:1fr}.admin-tag-row{grid-template-columns:1fr auto 36px}.admin-tag-row code,.admin-tag-row small{display:none}.admin-review-row{grid-template-columns:1fr 1fr}.employee-profile-dialog.profile-page{padding:24px 16px}.profile-service-row{align-items:flex-start;flex-direction:column}.case-study-image,.case-study-image>img,.case-study-image-placeholder{min-height:220px}}
 
 .task-project-picker { position: relative; }
 .task-project-trigger, .task-project-options > button {
