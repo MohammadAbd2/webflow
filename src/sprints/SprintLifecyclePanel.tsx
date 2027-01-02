@@ -4,7 +4,15 @@ import { LockKeyhole } from 'lucide-react';
 import { SprintReviewForm } from './SprintReviewForm';
 
 // Manage sprint state and explain which lifecycle actions are available.
-export function SprintLifecyclePanel({ project, authUser, teams, contractSigned, notify, onChanged }) {
+export function SprintLifecyclePanel({
+  project,
+  authUser,
+  teams,
+  contractApproved,
+  contractLockMessage,
+  notify,
+  onChanged,
+}) {
   const [sprints, setSprints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(null);
@@ -144,7 +152,7 @@ export function SprintLifecyclePanel({ project, authUser, teams, contractSigned,
                   <button
                     type="button"
                     className="secondary-button"
-                    disabled={!contractSigned || Boolean(running) || starting !== null}
+                    disabled={!contractApproved || Boolean(running) || starting !== null}
                     onClick={() => reopen(sprint)}
                   >
                     {starting === sprint.id ? 'Reopening…' : 'Reopen sprint'}
@@ -162,7 +170,7 @@ export function SprintLifecyclePanel({ project, authUser, teams, contractSigned,
                     <button
                       type="button"
                       className={sprint === startable ? 'primary-button' : 'secondary-button'}
-                      disabled={!contractSigned || locked || Boolean(running) || starting !== null}
+                      disabled={!contractApproved || locked || Boolean(running) || starting !== null}
                       onClick={() => start(sprint)}
                     >
                       {starting === sprint.id ? (
@@ -190,9 +198,9 @@ export function SprintLifecyclePanel({ project, authUser, teams, contractSigned,
           );
         })}
       </div>
-      {!contractSigned && (
+      {!contractApproved && (
         <p className="sprint-lock-note">
-          <LockKeyhole size={15} /> Approve or sign the project contract before starting a sprint.
+          <LockKeyhole size={15} /> {contractLockMessage}
         </p>
       )}
     </section>

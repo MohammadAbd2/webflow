@@ -1,10 +1,191 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Contracts } from '../src/contracts/Contracts.tsx';
+import {
+  getUnreadContractNotifications,
+  markContractNotificationsRead,
+} from '../src/notifications/notificationState.ts';
 import { contractActions } from '../src/actions/contractActions.ts';
+import {
+  contractDisplayStatus,
+  ownerAgreementLockMessage,
+  ownerAgreementReadyForWork,
+} from '../src/contracts/contractStatus.ts';
 import { taskActions } from '../src/actions/taskActions.ts';
 import { applyTaskTriggers } from '../src/tasks/taskTriggers.ts';
 import { roadmapStageMetrics } from '../src/projects/roadmapStageMetrics.ts';
 import { projectStatus } from '../src/projects/projectStatus.ts';
+
+test('a contract with no signatures is not displayed as signed', () => {
+  const html = renderToStaticMarkup(
+    createElement(Contracts, {
+      projects: [],
+      contracts: [
+        {
+          id: 42,
+          project_id: 7,
+          project_name: 'Northstar client portal',
+          filename: 'northstar-demo-agreement.pdf',
+          version: 1,
+          status: 'signed',
+          signatures: [],
+          uploaded_by: 12,
+          project_client_id: 18,
+          project_owner_id: 12,
+        },
+      ],
+      activeProjectId: null,
+      setActiveProject: () => {},
+      setContractProjectId: () => {},
+      onBackToProject: () => {},
+      onContractUpdated: () => {},
+      role: 'Admin',
+      authUser: null,
+      live: false,
+      reviewContract: () => {},
+      signContract: () => {},
+      requestAmendment: () => {},
+      notify: () => {},
+      setModal: () => {},
+      openContract: () => {},
+    }),
+  );
+
+  assert.match(html, />unsigned<\/span>/);
+  assert.match(html, /PDF · unsigned/);
+});
+
+test('only a finally approved, fully signed owner agreement unlocks work', () => {
+  const contract = {
+    status: 'approved',
+    uploaded_by: 12,
+    signatures: [{ user_id: 18 }, { user_id: 12 }],
+    project_client_id: 18,
+    project_owner_id: 12,
+  };
+
+  assert.equal(ownerAgreementReadyForWork(contract, 18, 12), true);
+  assert.equal(ownerAgreementReadyForWork({ ...contract, signatures: [{ user_id: 12 }] }, 18, 12), false);
+  const signedButAwaitingFinalApproval = { ...contract, status: 'signed' };
+  assert.equal(ownerAgreementReadyForWork(signedButAwaitingFinalApproval, 18, 12), false);
+  assert.match(
+    ownerAgreementLockMessage([signedButAwaitingFinalApproval], 18, 12),
+    /final approval from an administrator/,
+  );
+  const approvalPending = { ...contract, status: 'approved_pending_signatures' };
+  assert.equal(ownerAgreementReadyForWork(approvalPending, 18, 12), false);
+  assert.equal(contractDisplayStatus(approvalPending), 'signed');
+});
+
+test('a signed client proposal explains why an owner agreement is still required', () => {
+  const proposal = {
+    id: 7,
+    version: 1,
+    uploaded_by: 31,
+    status: 'signed',
+    signatures: [{ user_id: 8 }, { user_id: 31 }],
+  };
+
+  assert.match(ownerAgreementLockMessage([proposal], 31, 8), /signed client proposal does not replace a product-owner agreement/);
+});
+
+test('admins can give final approval to a fully signed owner agreement', () => {
+  const html = renderToStaticMarkup(
+    createElement(Contracts, {
+      projects: [],
+      contracts: [
+        {
+          id: 43,
+          project_id: 7,
+          project_name: 'Northstar client portal',
+          filename: 'northstar-demo-agreement.pdf',
+          version: 1,
+          status: 'signed',
+          signatures: [{ user_id: 18 }, { user_id: 12 }],
+          uploaded_by: 12,
+          project_client_id: 18,
+          project_owner_id: 12,
+        },
+      ],
+      activeProjectId: null,
+      setActiveProject: () => {},
+      setContractProjectId: () => {},
+      onBackToProject: () => {},
+      onContractUpdated: () => {},
+      role: 'Admin',
+      authUser: { role: 'admin' },
+      live: false,
+      reviewContract: () => {},
+      signContract: () => {},
+      requestAmendment: () => {},
+      notify: () => {},
+      setModal: () => {},
+      openContract: () => {},
+    }),
+  );
+
+  assert.match(html, /Approve contract/);
+});
+
+test('admins can approve a legacy unsigned owner agreement for signatures', () => {
+  const html = renderToStaticMarkup(
+    createElement(Contracts, {
+      projects: [],
+      contracts: [
+        {
+          id: 44,
+          project_id: 7,
+          project_name: 'Northstar client portal',
+          filename: 'northstar-demo-agreement.pdf',
+          version: 1,
+          status: 'unsigned',
+          signatures: [],
+          uploaded_by: 12,
+          project_client_id: 18,
+          project_owner_id: 12,
+        },
+      ],
+      activeProjectId: null,
+      setActiveProject: () => {},
+      setContractProjectId: () => {},
+      onBackToProject: () => {},
+      onContractUpdated: () => {},
+      role: 'Admin',
+      authUser: { role: 'admin' },
+      live: false,
+      reviewContract: () => {},
+      signContract: () => {},
+      requestAmendment: () => {},
+      notify: () => {},
+      setModal: () => {},
+      openContract: () => {},
+    }),
+  );
+
+  assert.match(html, /Approve for signatures/);
+  assert.match(html, /disabled[^>]*>Approve contract<\/button>/);
+  assert.match(html, /Approve for signatures first, then collect both signatures/);
+  assert.match(html, />unsigned<\/span>/);
+});
+
+test('opening contracts clears unread contract notifications but keeps other alerts unread', () => {
+  const notifications = [
+    { id: 1, kind: 'contract', read: false },
+    { id: 2, kind: 'contract', read: true },
+    { id: 3, kind: 'message', read: false },
+  ];
+  const unreadContracts = getUnreadContractNotifications(notifications);
+  assert.deepEqual(unreadContracts.map((item) => item.id), [1]);
+
+  const updated = markContractNotificationsRead(
+    notifications,
+    unreadContracts.map((item) => item.id),
+  );
+  assert.equal(getUnreadContractNotifications(updated).length, 0);
+  assert.equal(updated.find((item) => item.id === 3)?.read, false);
+});
 
 // API task IDs can be numeric even when a saved link contains a string.
 test('a completed prerequisite activates only its linked tasks', () => {

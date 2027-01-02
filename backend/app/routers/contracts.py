@@ -241,21 +241,47 @@ def review_contract(
     db: Session = Depends(get_db),
     admin: User = Depends(require_roles("admin")),
 ):
-    """Approve a contract for signing or request changes, notifying both parties."""
+    """Approve a contract for signatures or finalize an already signed owner agreement."""
     contract = db.get(Contract, contract_id)
     if not contract:
         raise HTTPException(404, "Contract not found")
-    if data.approved:
-        for signature in db.scalars(
-            select(ContractSignature).where(ContractSignature.contract_id == contract.id)
-        ).all():
-            db.delete(signature)
-        contract.status = "approved_pending_signatures"
-    else:
-        contract.status = "changes_requested"
     project = db.get(Project, contract.project_id)
-    title = "Contract approved for signatures" if data.approved else "Contract changes requested"
-    body = f"{project.name}: contract version {contract.version} {('is ready for signatures' if data.approved else 'needs updates')}."
+    if data.approved:
+        if contract.status == "approved":
+            return {"id": contract.id, "status": contract.status}
+        if contract.status in {"signed", "approved_pending_signatures"}:
+            if contract.uploaded_by != project.owner_id:
+                raise HTTPException(409, "Only the product owner's agreement can be approved for delivery")
+            signed_user_ids = set(
+                db.scalars(
+                    select(ContractSignature.user_id).where(ContractSignature.contract_id == contract.id)
+                ).all()
+            )
+            if not {project.client_id, project.owner_id}.issubset(signed_user_ids):
+                if contract.status == "approved_pending_signatures":
+                    return {"id": contract.id, "status": contract.status}
+                raise HTTPException(409, "Both the client and product owner must sign before final approval")
+            contract.status = "approved"
+            title = "Signed project contract approved"
+            body = f"The fully signed product owner agreement for {project.name} is approved for delivery."
+        elif contract.status in {"pending_admin_review", "amendment_requested", "changes_requested"} or (
+            contract.status == "unsigned" and contract.uploaded_by == project.owner_id
+        ):
+            for signature in db.scalars(
+                select(ContractSignature).where(ContractSignature.contract_id == contract.id)
+            ).all():
+                db.delete(signature)
+            contract.status = "approved_pending_signatures"
+            title = "Contract approved for signatures"
+            body = f"{project.name}: contract version {contract.version} is ready for signatures."
+        else:
+            raise HTTPException(409, "This contract is not ready for admin approval")
+    else:
+        if contract.status == "approved":
+            raise HTTPException(409, "Final-approved contract cannot be changed")
+        contract.status = "changes_requested"
+        title = "Contract changes requested"
+        body = f"{project.name}: contract version {contract.version} needs updates."
     add_notification(db, project.client_id, "contract", title, body, f"/projects/{project.id}/contracts")
     add_notification(db, project.owner_id, "contract", title, body, f"/projects/{project.id}/contracts")
     db.commit()
@@ -273,6 +299,8 @@ def admin_update_contract_signatures(
     contract = db.get(Contract, contract_id)
     if not contract:
         raise HTTPException(404, "Contract not found")
+    if contract.status == "approved":
+        raise HTTPException(409, "Final-approved contract signatures cannot be changed")
     project = db.get(Project, contract.project_id)
     parties = {"client": project.client_id, "owner": project.owner_id}
     signed_ids = {parties[party] for party in data.signed_by}

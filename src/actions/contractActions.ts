@@ -23,7 +23,13 @@ export function contractActions({
           contract.id === contractId ? { ...contract, status: result.status } : contract,
         ),
       );
-      notify(approved ? 'Contract approved for signatures' : 'Contract changes requested');
+      notify(
+        result.status === 'approved'
+          ? 'Signed project contract approved'
+          : approved
+            ? 'Contract approved for signatures'
+            : 'Contract changes requested',
+      );
     } catch (error) {
       notify(error.message === 'Failed to fetch' ? 'Cannot reach the API.' : error.message);
     }
@@ -122,7 +128,7 @@ export function contractActions({
         ),
       );
       setModal('');
-      notify('PDF submitted for admin review · work starts after both parties sign the owner agreement');
+      notify('PDF submitted for admin review · work starts after both parties sign and an admin approves the owner agreement');
       return true;
     } catch (error) {
       notify(error.message === 'Failed to fetch' ? 'Cannot reach the API.' : error.message);

@@ -7,11 +7,15 @@ import argparse
 import json
 import os
 from datetime import date, timedelta
+from pathlib import Path
 
 from sqlalchemy import select
 
+from .config import upload_directory
 from .db import Base, SessionLocal, engine
 from .models import (
+    Contract,
+    ContractSignature,
     Conversation,
     ConversationMember,
     Message,
@@ -28,6 +32,103 @@ from .models import (
 from .security import hash_password, verify_password
 
 PASSWORD = os.getenv("WEBFLOW_DEMO_PASSWORD", "WebflowDemo123!")
+
+
+def write_demo_agreement(project_id):
+    """Write a valid, clearly labeled local-only PDF for the seeded agreement."""
+    directory = Path(upload_directory())
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"demo-project-{project_id}-owner-agreement.pdf"
+    stream = (
+        b"BT /F1 18 Tf 50 740 Td (LOCAL DEMO ONLY - NOT A LEGAL AGREEMENT) Tj "
+        b"0 -36 Td /F1 12 Tf (Use this sample to test signatures and approval.) Tj ET"
+    )
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    pdf = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for object_id, body in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{object_id} 0 obj\n".encode() + body + b"\nendobj\n")
+    xref_offset = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n".encode())
+    pdf.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode())
+    pdf.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_offset}\n%%EOF\n".encode()
+    )
+    path.write_bytes(pdf)
+    return path
+
+
+def seed_ready_owner_agreement(db, project, owner, client):
+    """Create a ready demo agreement only when the project has no owner-issued agreement."""
+    filename = "demo-northstar-owner-agreement.pdf"
+    contract = db.scalar(
+        select(Contract).where(
+            Contract.project_id == project.id,
+            Contract.uploaded_by == owner.id,
+            Contract.filename == filename,
+        )
+    )
+    if contract:
+        if not Path(contract.storage_path).is_file():
+            contract.storage_path = str(write_demo_agreement(project.id))
+        return
+    legacy_contract = db.scalar(
+        select(Contract).where(
+            Contract.project_id == project.id,
+            Contract.uploaded_by == owner.id,
+            Contract.filename == "northstar-demo-agreement.pdf",
+        )
+    )
+    if legacy_contract:
+        legacy_contract.storage_path = str(write_demo_agreement(project.id))
+        legacy_contract.status = "approved"
+        existing_signatures = set(
+            db.scalars(
+                select(ContractSignature.user_id).where(
+                    ContractSignature.contract_id == legacy_contract.id
+                )
+            ).all()
+        )
+        for user_id in {client.id, owner.id} - existing_signatures:
+            db.add(ContractSignature(contract_id=legacy_contract.id, user_id=user_id))
+        return
+    existing_owner_agreement = db.scalar(
+        select(Contract.id)
+        .where(Contract.project_id == project.id, Contract.uploaded_by == owner.id)
+        .limit(1)
+    )
+    if existing_owner_agreement:
+        return
+    path = write_demo_agreement(project.id)
+    latest_version = db.scalar(
+        select(Contract.version)
+        .where(Contract.project_id == project.id)
+        .order_by(Contract.version.desc(), Contract.id.desc())
+        .limit(1)
+    ) or 0
+    contract = Contract(
+        project_id=project.id,
+        uploaded_by=owner.id,
+        filename=filename,
+        storage_path=str(path),
+        version=latest_version + 1,
+        status="approved",
+    )
+    db.add(contract)
+    db.flush()
+    for user_id in {client.id, owner.id}:
+        db.add(ContractSignature(contract_id=contract.id, user_id=user_id))
 
 
 def create_local_admin():
@@ -163,34 +264,49 @@ def main():
 
         db.flush()
         for project in (first, second, third):
-            sprint = db.scalar(select(Sprint).where(Sprint.project_id == project.id))
+            sprint = db.scalar(
+                select(Sprint)
+                .where(Sprint.project_id == project.id)
+                .order_by(Sprint.id)
+                .limit(1)
+            )
             if not sprint:
                 sprint = Sprint(project_id=project.id, name="Sprint 01 · Delivery", start_date=date.today(), end_date=date.today() + timedelta(days=13))
                 db.add(sprint)
                 db.flush()
+            sprint.status = "planned"
             task_specs = [
-                ("Build responsive navigation", "Implement and verify the shared responsive navigation.", "in_progress", "high", "standard", 5, frontend, sprint.id),
-                ("Review accessibility states", "Check keyboard, focus, and screen reader behaviour.", "waiting", "medium", "complex", 8, None, None),
-                ("Prepare client journey wireframes", "Map the main booking and account journeys.", "in_review", "high", "standard", 3, designer, sprint.id),
-                ("Document API error responses", "Record expected validation and permission responses.", "done", "low", "simple", 2, backend, sprint.id),
+                ("Build responsive navigation", "Implement and verify the shared responsive navigation.", "high", "standard", 5, frontend if project != third else None, sprint.id),
+                ("Review accessibility states", "Check keyboard, focus, and screen reader behaviour.", "medium", "complex", 8, scrum, sprint.id),
+                ("Prepare client journey wireframes", "Map the main booking and account journeys.", "high", "standard", 3, None, sprint.id),
+                ("Document API error responses", "Record expected validation and permission responses.", "low", "simple", 2, None, None),
             ]
-            for title, description, status, priority, complexity, points, assignee, sprint_id in task_specs:
+            for title, description, priority, complexity, points, assignee, sprint_id in task_specs:
                 task_title = f"{title} · {project.name}"
-                if not db.scalar(select(Task).where(Task.project_id == project.id, Task.title == task_title)):
-                    db.add(Task(
-                        project_id=project.id,
-                        team_id=teams[(project.id, "Frontend")].id,
-                        sprint_id=sprint_id,
-                        title=task_title,
-                        description=description,
-                        status=status,
-                        priority=priority,
-                        complexity=complexity,
-                        story_points=points,
-                        estimated_hours=points * 2,
-                        assignee_id=assignee.id if assignee else None,
-                        ai_generated=title == "Review accessibility states",
-                    ))
+                task = db.scalar(select(Task).where(Task.project_id == project.id, Task.title == task_title))
+                legacy_task = db.scalar(select(Task).where(Task.project_id == project.id, Task.title == title))
+                if not task:
+                    task = legacy_task or Task(project_id=project.id)
+                    task.title = task_title
+                    db.add(task)
+                seeded_tasks = [task]
+                if legacy_task and legacy_task.id != task.id:
+                    seeded_tasks.append(legacy_task)
+                for seeded_task in seeded_tasks:
+                    seeded_task.team_id = teams[(project.id, "Frontend")].id
+                    seeded_task.description = description
+                    seeded_task.status = "waiting"
+                    seeded_task.priority = priority
+                    seeded_task.complexity = complexity
+                    seeded_task.story_points = points
+                    seeded_task.estimated_hours = points * 2
+                    seeded_task.assignee_id = assignee.id if assignee else None
+                    seeded_task.sprint_id = sprint_id
+                    seeded_task.completed_at = None
+                    seeded_task.completion_rewarded = False
+                    seeded_task.ai_generated = title == "Review accessibility states"
+
+        seed_ready_owner_agreement(db, first, owner, client)
 
         request = db.scalar(select(ProjectRequest).where(
             ProjectRequest.client_id == client.id,

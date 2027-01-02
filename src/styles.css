@@ -862,6 +862,8 @@ html[data-theme='dark'] .task-trigger-ready { background: #17362d; color: #82dba
 .contract-back-button { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 8px; }
 .contract-notice-icon { flex: 0 0 auto; color: #b7791f; }
 .contract-summary-action { display: inline-flex; align-items: center; gap: 4px; }
+.contract-approval-guidance { flex-basis: 100%; color: var(--ui-muted); font-size: 11px; }
+.contract-admin-signatures .accept-button:disabled { opacity: .58; cursor: not-allowed; }
 .sprint-lifecycle-copy { display: grid; flex: 1; min-width: 0; gap: 3px; }
 .sprint-lifecycle-copy b { overflow: hidden; color: var(--ui-text); text-overflow: ellipsis; white-space: nowrap; }
 .sprint-lifecycle-copy small { color: var(--ui-muted); }

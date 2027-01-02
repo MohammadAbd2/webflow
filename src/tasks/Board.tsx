@@ -8,7 +8,8 @@ import { TaskWorkflowEditor } from './TaskWorkflowEditor';
 // Render task columns and handle task movement across the board.
 export function Board({
   project,
-  contractSigned,
+  contractApproved,
+  contractLockMessage,
   tasks,
   setSelectedTask,
   setModal,
@@ -175,9 +176,9 @@ export function Board({
       clearDrag();
       return;
     }
-    if (!contractSigned && column !== 'To do') {
+    if (!contractApproved && column !== 'To do') {
       clearDrag();
-      notify('Approve or sign the project contract before starting task work.');
+      notify(contractLockMessage);
       return;
     }
     const rows = visibleTasks.filter((item) => item.status === column && item.id !== task?.id);
@@ -215,10 +216,9 @@ export function Board({
             <Plus size={15} /> Add sprint
           </button>
         </div>
-        {!contractSigned && (
+        {!contractApproved && (
           <p className="sprint-lock-note">
-            <LockKeyhole size={15} /> Sprint tasks stay locked from active delivery until the project
-            contract is approved or signed.
+            <LockKeyhole size={15} /> {contractLockMessage}
           </p>
         )}
         {showSprintForm && (
@@ -335,10 +335,9 @@ export function Board({
               Back to sprints
             </button>
           </div>
-          {selectedSprint !== 'backlog' && !contractSigned && (
+          {selectedSprint !== 'backlog' && !contractApproved && (
             <p className="sprint-lock-note">
-              <LockKeyhole size={15} /> Sprint tasks cannot be moved into active roadmap stages before
-              contract approval or signatures.
+              <LockKeyhole size={15} /> {contractLockMessage}
             </p>
           )}
           <div className="task-stage-tabs" role="tablist" aria-label="Task roadmap stages">
@@ -445,7 +444,8 @@ export function Board({
                             task={task}
                             tasks={tasks}
                             stages={stages}
-                            contractSigned={contractSigned}
+                            contractApproved={contractApproved}
+                            contractLockMessage={contractLockMessage}
                             saveTaskWorkflow={saveTaskWorkflow}
                             close={() => setWorkflowTask(null)}
                           />

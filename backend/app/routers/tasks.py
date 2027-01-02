@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from ..contract_utils import owner_contract_signed
+from ..contract_utils import owner_contract_approved, owner_contract_readiness_error
 from ..db import get_db
 from ..models import Project, ProjectStep, Sprint, Task, TaskComment, Team, TeamMember, User
 from ..notifications import add_notification
@@ -227,15 +227,19 @@ def create_task(
         raise HTTPException(404, "Project not found")
     if project.setup_status != "approved":
         raise HTTPException(409, "Admin must approve the project setup before tasks can be assigned")
-    contract_cleared = owner_contract_signed(db, project)
+    contract_cleared = owner_contract_approved(db, project)
     sprint = db.get(Sprint, data.sprint_id) if data.sprint_id is not None else None
     if data.sprint_id is not None and (not sprint or sprint.project_id != project_id):
         raise HTTPException(400, "Sprint must belong to this project")
     if sprint and sprint.status == "completed":
         raise HTTPException(409, "Tasks cannot be added to a completed sprint")
     work_unlocked = contract_cleared and (sprint is None or sprint.status == "active")
-    if data.project_step_id is not None and not contract_cleared:
-        raise HTTPException(409, "Both parties must sign the product owner’s agreement before assigning roadmap work")
+    contract_error = owner_contract_readiness_error(db, project) if data.project_step_id is not None else None
+    if contract_error:
+        raise HTTPException(
+            409,
+            contract_error,
+        )
     if user.role == "employee":
         is_owner = project.owner_id == user.id
         is_member = db.scalar(
@@ -460,8 +464,10 @@ def update_task_status(
             if status == "in_progress" and has_active_task(db, user.id, task.id):
                 raise HTTPException(409, "You already have an active task")
             task.assignee_id = user.id
-    if status in {"in_progress", "in_review", "done"} and not owner_contract_signed(db, project):
-        raise HTTPException(409, "Tasks cannot start until the product owner’s agreement is signed by both parties")
+    if status in {"in_progress", "in_review", "done"}:
+        contract_error = owner_contract_readiness_error(db, project)
+        if contract_error:
+            raise HTTPException(409, contract_error)
     if status == "done" and not task.completion_rewarded and task.assignee_id:
         assignee = db.get(User, task.assignee_id)
         if assignee:
@@ -499,8 +505,10 @@ def update_task_workflow(
         raise HTTPException(403, "Only an administrator, project owner, project scrum master, or task assignee can edit this workflow")
     if is_assignee and not can_manage and data.project_step_id != task.project_step_id:
         raise HTTPException(403, "Only an administrator, project owner, or project scrum master can change roadmap stages")
-    if task.sprint_id and data.project_step_id != task.project_step_id and not owner_contract_signed(db, project):
-        raise HTTPException(409, "Sprint tasks cannot be moved into roadmap stages until both parties sign the owner’s agreement")
+    if task.sprint_id and data.project_step_id != task.project_step_id:
+        contract_error = owner_contract_readiness_error(db, project)
+        if contract_error:
+            raise HTTPException(409, contract_error)
     if data.project_step_id is not None:
         step = db.get(ProjectStep, data.project_step_id)
         if not step or step.project_id != task.project_id:

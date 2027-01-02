@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { Search } from 'lucide-react';
 
 // Edit a task’s roadmap stage and prerequisite links.
-export function TaskWorkflowEditor({ task, tasks, stages, contractSigned, saveTaskWorkflow, close }) {
+export function TaskWorkflowEditor({
+  task,
+  tasks,
+  stages,
+  contractApproved,
+  contractLockMessage,
+  saveTaskWorkflow,
+  close,
+}) {
   const [stepId, setStepId] = useState(task.projectStepId == null ? '' : String(task.projectStepId));
   const [triggerIds, setTriggerIds] = useState((task.triggerTaskIds || []).map(String));
   const [search, setSearch] = useState('');
@@ -40,7 +48,7 @@ export function TaskWorkflowEditor({ task, tasks, stages, contractSigned, saveTa
       <label>
         Roadmap stage
         <select
-          disabled={!!task.sprintId && !contractSigned}
+          disabled={!!task.sprintId && !contractApproved}
           value={stepId}
           onChange={(event) => setStepId(event.target.value)}
         >
@@ -54,9 +62,9 @@ export function TaskWorkflowEditor({ task, tasks, stages, contractSigned, saveTa
             ))}
         </select>
       </label>
-      {task.sprintId && !contractSigned && (
+      {task.sprintId && !contractApproved && (
         <small className="sprint-lock-note">
-          Stage assignment is locked until the contract is approved or signed.
+          {contractLockMessage}
         </small>
       )}
       <div className="task-trigger-picker">

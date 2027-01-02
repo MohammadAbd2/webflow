@@ -21,6 +21,8 @@ The checked-in `.env.example` documents the available settings. No separate `.en
 
 Docker uses the named volumes `webflow_mysql_data` and `webflow_contracts_data`, preserving data across rebuilds. `./scripts/docker-up.sh` also creates these volumes for a fresh setup.
 
+MySQL applies `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD` only when `webflow_mysql_data` is first initialized. If you change these settings while reusing an existing volume, update the users inside that database with its current root credentials before restarting the API; the database health check verifies the app user's login so credential mismatches are reported as unhealthy rather than appearing ready.
+
 ## Back up and restore local Docker data
 
 Create a private local folder for backups and keep it outside source control:
@@ -73,11 +75,11 @@ Every seeded account uses the value of `WEBFLOW_DEMO_PASSWORD`. In the default l
 | `demo.client@example.com` | Client | Client dashboard, project requests, project progress, messages and reviews |
 | `demo.client2@example.com` | Client | A second client account and a separate project workspace |
 
-The mock data includes two approved projects and one project waiting for administrator setup review. Projects have roadmap steps and teams. Tasks cover `waiting` (To do), `in_progress`, `in_review`, and `done`, with different priorities and complexities. The seed also creates a planned sprint, accepted and pending team memberships, a project request, a sample contract record, a conversation, and a notification. This gives each role a different dashboard state to inspect.
+The mock data includes two approved projects and one project waiting for administrator setup review. Northstar has a downloadable local-only sample owner agreement, recorded client and owner signatures, and final admin approval; its sprint is planned and its tasks are waiting so the Scrum master can start the sprint and an assigned team member can begin work. Lumen has no owner agreement and remains locked, while Harbor demonstrates pending setup review. Tasks use different priorities and assignments, and the seed also creates accepted and pending team memberships, a project request, a conversation, and a notification.
 
 To test the main flows, sign in as the client and open the request and project views. Then sign in as the product owner to review the request and inspect setup. Use the scrum-master account for team and task views, and use team-member accounts to check invitations and assigned work. Finally, sign in as the administrator to review the pending project setup and account controls. Each user can only be signed in at a time in a browser profile, so use a separate private window or sign out between roles.
 
-The seeder adds or updates its named mock records; it does not delete other database content. For a clean demo environment, use a separate local database or Docker volume rather than running destructive database commands against a database containing real data. The optional `--local-admin` mode creates a separate local-only `admin` / `admin` account and should only be used on an isolated development machine.
+The seeder adds or updates its named mock records; it repairs only the known legacy Northstar demo agreement and does not replace other owner agreements or delete database content. For a clean demo environment, use a separate local database or Docker volume rather than running destructive database commands against a database containing real data. The optional `--local-admin` mode creates a separate local-only `admin` / `admin` account and should only be used on an isolated development machine.
 
 Create the optional local administrator with `docker compose exec api python -m app.seed_demo --local-admin`. Sign in with username `admin` and password `admin`. The web container binds to localhost by default. Use these credentials only on a local development stack, and change the password in Settings before exposing it over the network.
 
@@ -134,6 +136,7 @@ Install the backend development/lint dependencies with `python -m pip install -r
 - Each team has one tagged scrum master. Scrum masters confirm or suggest member edits; the owner accepts edits before admin review.
 - An admin approves project setup. Task assignment is blocked until approval.
 - Employees accept or decline invitations. A member can only work on one active task; task assignment can choose the highest level available for complex work.
+- The latest product-owner agreement must be approved for signatures, signed by the client and owner, and finally approved by an administrator before a sprint or task can enter active delivery.
 - Clients and project teams can see project contracts. PDF uploads and amendments are tracked, and admin review is required before an amendment is active.
 - A client submits a cancellation request; the project remains active until an admin approves it.
 

@@ -253,8 +253,8 @@ export default function DocumentationPage({ theme, toggleTheme, onSignIn }) {
               <p>
                 Product owners plan dated sprints from backlog tasks. Only one sprint can be active at a
                 time; subsequent sprints remain locked until the current sprint is closed. Sprint work
-                cannot be started until the project contract is approved or signed. Sprint reviews
-                capture outcomes and delivery dates; closing and reopening a sprint are available to
+                cannot be started until the product owner’s agreement is approved for signatures and
+                signed by both parties. Sprint reviews capture outcomes and delivery dates; closing and reopening a sprint are available to
                 authorized project managers when validation rules are met.
               </p>
             </DocSection>

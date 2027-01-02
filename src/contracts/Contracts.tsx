@@ -2,6 +2,7 @@ import EmptyState from '../components/EmptyState';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, FileText, Filter, LockKeyhole, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { workspaceRequest } from '../api/workspaceRequest';
+import { contractDisplayStatus } from './contractStatus';
 
 // Display project contracts and their review or signature actions.
 export function Contracts({
@@ -42,7 +43,8 @@ export function Contracts({
       : projects.find((project) => String(project.serverId) === String(activeProjectId));
 
   // Identify contract versions awaiting a review or amendment.
-  const pending = (status) => status === 'pending_admin_review' || status === 'amendment_requested';
+  const pending = (status) =>
+    ['pending_admin_review', 'amendment_requested', 'changes_requested'].includes(status);
   const canUploadContract =
     role === 'Admin' ||
     (role === 'Client' && projects.length > 0) ||
@@ -180,10 +182,11 @@ export function Contracts({
           <LockKeyhole size={17} />
         </span>
         <div>
-          <b>The product owner must send an agreement signed by both parties before work begins.</b>
+          <b>The product owner’s agreement must be approved for signatures and signed by both parties before work begins.</b>
           <p>
-            A client may upload a proposed PDF, but it does not replace the owner’s agreement. Admin
-            approval is followed by separate client and product-owner signatures.
+            A client may upload a proposed PDF, but it does not replace the owner’s agreement. An
+            administrator approves the owner agreement for signatures; work unlocks after the client and
+            product owner have both signed.
           </p>
         </div>
       </div>
@@ -236,15 +239,36 @@ export function Contracts({
         </div>
         {projectContracts.map((contract) => {
           const signed = signatureDrafts[contract.id] || [];
+          const displayStatus = contractDisplayStatus(contract);
+          const signatureCount = contract.signatures?.length || 0;
           const submittedBy =
             contract.uploaded_by === contract.project_owner_id
               ? 'Product owner agreement'
               : contract.uploaded_by === contract.project_client_id
                 ? 'Client proposal'
                 : 'Admin submission';
+          const isOwnerAgreement =
+            String(contract.uploaded_by) === String(contract.project_owner_id);
+          const canApproveForSignatures =
+            role === 'Admin' &&
+            (pending(contract.status) || (contract.status === 'unsigned' && isOwnerAgreement));
           const canSign =
             (authUser?.role === 'client' && authUser.id === contract.project_client_id) ||
             (authUser?.role === 'employee' && authUser.id === contract.project_owner_id);
+          const hasBothSignatures = [contract.project_client_id, contract.project_owner_id].every(
+            (partyId) =>
+              contract.signatures?.some((signature) => String(signature.user_id) === String(partyId)),
+          );
+          const canFinalizeApproval =
+            role === 'Admin' &&
+            ['signed', 'approved_pending_signatures'].includes(contract.status) &&
+            isOwnerAgreement &&
+            hasBothSignatures;
+          const showFinalApproval =
+            role === 'Admin' && isOwnerAgreement && contract.status !== 'approved';
+          const finalApprovalGuidance = ['signed', 'approved_pending_signatures'].includes(contract.status)
+            ? 'Both the client and product owner must sign before final approval.'
+            : 'Approve for signatures first, then collect both signatures.';
           return (
             <article className="contract-row" key={`contract-${contract.id}`}>
               <span className="file-icon pdf">
@@ -262,22 +286,24 @@ export function Contracts({
                 </small>
               </span>
               <span
-                className={`contract-status ${contract.status === 'signed' ? 'signed' : contract.status === 'approved_pending_signatures' ? 'signatures' : 'review'}`}
+                className={`contract-status ${['signed', 'approved'].includes(displayStatus) ? 'signed' : contract.status === 'approved_pending_signatures' ? 'signatures' : 'review'}`}
               >
                 <i />
-                {contract.status.replaceAll('_', ' ')}
+                {displayStatus.replaceAll('_', ' ')}
               </span>
-              <span className="contract-parties">PDF · {contract.signatures?.length || 0} signed</span>
+              <span className="contract-parties">
+                PDF · {signatureCount === 0 ? 'unsigned' : `${signatureCount} signed`}
+              </span>
               <button
                 className="secondary-button compact-button"
                 onClick={() => openContract(contract.id)}
               >
                 View PDF
               </button>
-              {role === 'Admin' && pending(contract.status) && (
+              {canApproveForSignatures && (
                 <>
                   <button className="accept-button" onClick={() => reviewContract(contract.id, true)}>
-                    Approve
+                    Approve for signatures
                   </button>
                   <button className="decline-button" onClick={() => reviewContract(contract.id, false)}>
                     Request changes
@@ -312,6 +338,23 @@ export function Contracts({
                   >
                     Save signatures
                   </button>
+                  {showFinalApproval && (
+                    <>
+                      <button
+                        className="accept-button small-button"
+                        disabled={!canFinalizeApproval}
+                        aria-describedby={!canFinalizeApproval ? `contract-approval-help-${contract.id}` : undefined}
+                        onClick={() => reviewContract(contract.id, true)}
+                      >
+                        Approve contract
+                      </button>
+                      {!canFinalizeApproval && (
+                        <small className="contract-approval-guidance" id={`contract-approval-help-${contract.id}`}>
+                          {finalApprovalGuidance}
+                        </small>
+                      )}
+                    </>
+                  )}
                   <button
                     className="decline-button small-button"
                     onClick={() => removeContract(contract)}
@@ -345,7 +388,7 @@ export function Contracts({
               icon={FileText}
               title={selectedProject ? 'No contracts for this project yet' : 'No contracts found'}
               text={selectedProject
-                ? 'A client proposal is optional. The product owner must send an agreement, and both parties must sign before work can start.'
+                ? 'A client proposal is optional. The product owner must send an agreement, an administrator must approve it for signatures, and both parties must sign before work can start.'
                 : 'Uploaded agreements for your projects will appear here.'}
             />
           ) : (

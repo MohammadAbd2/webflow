@@ -6,6 +6,10 @@ import { defaultProjectSteps } from '../data/projectSteps';
 import { people } from '../data/people';
 import { ArrowRight, Bell, Check, FileText, Plus, Settings2, Users, X } from 'lucide-react';
 import { ProjectCompletionControls } from './ProjectCompletionControls';
+import {
+  ownerAgreementLockMessage,
+  ownerAgreementReadyForWork,
+} from '../contracts/contractStatus';
 import { ProjectReviews } from './ProjectReviews';
 import { roadmapStageMetrics } from './roadmapStageMetrics';
 import { RoadmapControls } from './RoadmapControls';
@@ -57,13 +61,15 @@ export function ProjectWorkspace({
   const latestOwnerContract = [...projectContracts]
     .filter((contract) => String(contract.uploaded_by) === String(project.ownerUserId))
     .sort((left, right) => Number(right.version) - Number(left.version) || Number(right.id) - Number(left.id))[0];
-  const signedUserIds = new Set(
-    (latestOwnerContract?.signatures || []).map((signature) => String(signature.user_id)),
+  const contractApproved = ownerAgreementReadyForWork(
+    latestOwnerContract,
+    project.clientUserId,
+    project.ownerUserId,
   );
-  const contractSigned = Boolean(
-    latestOwnerContract?.status === 'signed' &&
-      signedUserIds.has(String(project.clientUserId)) &&
-      signedUserIds.has(String(project.ownerUserId)),
+  const contractLockMessage = ownerAgreementLockMessage(
+    projectContracts,
+    project.clientUserId,
+    project.ownerUserId,
   );
   useEffect(() => {
     if (role === 'Client') setTab('Overview');
@@ -321,14 +327,16 @@ export function ProjectWorkspace({
             project={project}
             authUser={authUser}
             teams={teamGroups}
-            contractSigned={contractSigned}
+            contractApproved={contractApproved}
+            contractLockMessage={contractLockMessage}
             notify={notify}
             onChanged={() => setSprintRevision((value) => value + 1)}
           />
           <Board
             key={`${project.id}-${sprintRevision}`}
             project={project}
-            contractSigned={contractSigned}
+            contractApproved={contractApproved}
+            contractLockMessage={contractLockMessage}
             tasks={workflowTasks}
             changeTaskStatus={changeTaskStatus}
             saveTaskPosition={saveTaskPosition}

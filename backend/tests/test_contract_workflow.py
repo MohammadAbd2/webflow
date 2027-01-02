@@ -23,14 +23,14 @@ from app.models import (
     TeamMember,
     User,
 )
-from app.routers.contracts import list_contracts, sign_contract, upload_contract
+from app.routers.contracts import list_contracts, review_contract, sign_contract, upload_contract
 from app.routers.sprints import start_sprint
 from app.routers.tasks import create_task, update_task_status
-from app.schemas import TaskIn
+from app.schemas import ContractReviewIn, TaskIn
 
 
 class ContractWorkflowTests(unittest.TestCase):
-    """Verify that delivery remains locked until the owner-issued agreement is signed."""
+    """Verify delivery is locked until the owner-issued agreement is signed and approved."""
 
     def setUp(self):
         """Create isolated users, a project, and a delivery team for each test."""
@@ -84,8 +84,8 @@ class ContractWorkflowTests(unittest.TestCase):
         Base.metadata.drop_all(self.engine)
         self.engine.dispose()
 
-    def test_only_fully_signed_owner_contract_unlocks_work(self):
-        """Ignore client proposals and require both signatures on the owner's agreement."""
+    def test_approved_and_fully_signed_owner_contract_unlocks_work(self):
+        """Unlock delivery once an approved owner agreement has both party signatures."""
         client_upload = Contract(
             project_id=self.project.id,
             uploaded_by=self.client.id,
@@ -118,20 +118,55 @@ class ContractWorkflowTests(unittest.TestCase):
         )
         self.db.add(owner_contract)
         self.db.add(sprint)
+        scrum_master = User(
+            name="Scrum Master",
+            email="scrum@example.test",
+            password_hash="hash",
+            role="employee",
+            tags="scrum_master",
+        )
+        team_member = User(
+            name="Team Member",
+            email="member@example.test",
+            password_hash="hash",
+            role="employee",
+        )
+        admin = User(name="Admin", email="admin@example.test", password_hash="hash", role="admin")
+        self.db.add_all([scrum_master, team_member, admin])
+        self.db.flush()
+        self.team.scrum_master_id = scrum_master.id
+        self.db.add(
+            TeamMember(team_id=self.team.id, user_id=scrum_master.id, invitation_status="accepted")
+        )
+        self.db.add(
+            TeamMember(team_id=self.team.id, user_id=team_member.id, invitation_status="accepted")
+        )
         self.db.commit()
 
         task = create_task(
             self.project.id,
-            TaskIn(title="Start delivery", team_id=self.team.id, assignee_id=self.owner.id),
+            TaskIn(
+                title="Start delivery",
+                team_id=self.team.id,
+                assignee_id=team_member.id,
+                sprint_id=sprint.id,
+            ),
+            self.db,
+            self.owner,
+        )
+        backlog_task = create_task(
+            self.project.id,
+            TaskIn(title="Start backlog task", team_id=self.team.id, assignee_id=team_member.id),
             self.db,
             self.owner,
         )
         self.assertEqual(task["status"], "waiting")
+        self.assertEqual(backlog_task["status"], "waiting")
         with self.assertRaises(HTTPException) as error:
-            update_task_status(task["id"], "in_progress", db=self.db, user=self.owner)
+            update_task_status(backlog_task["id"], "in_progress", db=self.db, user=team_member)
         self.assertEqual(error.exception.status_code, 409)
         with self.assertRaises(HTTPException) as error:
-            start_sprint(self.project.id, sprint.id, self.db, self.owner)
+            start_sprint(self.project.id, sprint.id, self.db, scrum_master)
         self.assertEqual(error.exception.status_code, 409)
 
         sign_contract(owner_contract.id, self.db, self.owner)
@@ -139,13 +174,37 @@ class ContractWorkflowTests(unittest.TestCase):
         sign_contract(owner_contract.id, self.db, self.client)
         self.assertEqual(owner_contract.status, "signed")
 
-        started_sprint = start_sprint(self.project.id, sprint.id, self.db, self.owner)
+        with self.assertRaises(HTTPException) as error:
+            update_task_status(backlog_task["id"], "in_progress", db=self.db, user=team_member)
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertIn("final approval", error.exception.detail)
+        with self.assertRaises(HTTPException) as error:
+            start_sprint(self.project.id, sprint.id, self.db, scrum_master)
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertIn("final approval", error.exception.detail)
+
+        approved = review_contract(
+            owner_contract.id,
+            ContractReviewIn(approved=True),
+            self.db,
+            admin,
+        )
+        self.assertEqual(approved["status"], "approved")
+        self.assertEqual(owner_contract.status, "approved")
+        self.assertEqual(
+            len(self.db.scalars(
+                select(ContractSignature).where(ContractSignature.contract_id == owner_contract.id)
+            ).all()),
+            2,
+        )
+
+        started_sprint = start_sprint(self.project.id, sprint.id, self.db, scrum_master)
         self.assertEqual(started_sprint["status"], "active")
-        started = update_task_status(task["id"], "in_progress", db=self.db, user=self.owner)
-        self.assertEqual(started["status"], "in_progress")
+        started_task = update_task_status(task["id"], "in_progress", db=self.db, user=team_member)
+        self.assertEqual(started_task["status"], "in_progress")
 
     def test_delivery_stays_locked_when_owner_has_not_uploaded_an_agreement(self):
-        """A client proposal alone cannot authorize task or sprint starts."""
+        """A signed client proposal alone cannot authorize task or sprint starts."""
         client_proposal = Contract(
             project_id=self.project.id,
             uploaded_by=self.client.id,
@@ -161,6 +220,13 @@ class ContractWorkflowTests(unittest.TestCase):
             end_date=date.today() + timedelta(days=13),
         )
         self.db.add_all([client_proposal, sprint])
+        self.db.flush()
+        self.db.add_all(
+            [
+                ContractSignature(contract_id=client_proposal.id, user_id=self.client.id),
+                ContractSignature(contract_id=client_proposal.id, user_id=self.owner.id),
+            ]
+        )
         self.db.commit()
         task = create_task(
             self.project.id,
@@ -172,9 +238,54 @@ class ContractWorkflowTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as error:
             update_task_status(task["id"], "in_progress", db=self.db, user=self.owner)
         self.assertEqual(error.exception.status_code, 409)
+        self.assertIn("client proposal does not replace it", error.exception.detail)
         with self.assertRaises(HTTPException) as error:
             start_sprint(self.project.id, sprint.id, self.db, self.owner)
         self.assertEqual(error.exception.status_code, 409)
+        self.assertIn("client proposal does not replace it", error.exception.detail)
+        admin = User(name="Admin", email="admin@example.test", password_hash="hash", role="admin")
+        self.db.add(admin)
+        self.db.commit()
+        with self.assertRaises(HTTPException) as error:
+            review_contract(
+                client_proposal.id,
+                ContractReviewIn(approved=True),
+                self.db,
+                admin,
+            )
+        self.assertEqual(error.exception.status_code, 409)
+
+    def test_both_signatures_do_not_unlock_sprint_before_final_admin_approval(self):
+        """Require final admin approval even when both signatures are already recorded."""
+        agreement = Contract(
+            project_id=self.project.id,
+            uploaded_by=self.owner.id,
+            filename="owner-agreement.pdf",
+            storage_path="/tmp/owner-agreement.pdf",
+            version=1,
+            status="approved_pending_signatures",
+        )
+        sprint = Sprint(
+            project_id=self.project.id,
+            name="Sprint 1",
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=13),
+        )
+        self.db.add_all([agreement, sprint])
+        self.db.flush()
+        self.db.add_all(
+            [
+                ContractSignature(contract_id=agreement.id, user_id=self.client.id),
+                ContractSignature(contract_id=agreement.id, user_id=self.owner.id),
+            ]
+        )
+        self.db.commit()
+
+        with self.assertRaises(HTTPException) as error:
+            start_sprint(self.project.id, sprint.id, self.db, self.owner)
+
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertIn("final approval", error.exception.detail)
 
     def test_signing_notifies_the_other_party_and_active_administrators(self):
         """Notify project parties and admins as signatures are recorded and finalized."""
@@ -214,6 +325,30 @@ class ContractWorkflowTests(unittest.TestCase):
             )
         )
         self.assertIsNotNone(admin_final_notice)
+
+    def test_legacy_unsigned_owner_agreement_can_be_approved_for_signatures(self):
+        """Move legacy unsigned owner contracts into the ordinary signature workflow."""
+        admin = User(name="Admin", email="admin@example.test", password_hash="hash", role="admin")
+        agreement = Contract(
+            project_id=self.project.id,
+            uploaded_by=self.owner.id,
+            filename="owner-agreement.pdf",
+            storage_path="/tmp/owner-agreement.pdf",
+            version=1,
+            status="unsigned",
+        )
+        self.db.add_all([admin, agreement])
+        self.db.commit()
+
+        approved = review_contract(
+            agreement.id,
+            ContractReviewIn(approved=True),
+            self.db,
+            admin,
+        )
+
+        self.assertEqual(approved["status"], "approved_pending_signatures")
+        self.assertEqual(agreement.status, "approved_pending_signatures")
 
     def test_client_proposal_is_optional_and_uploads_are_project_scoped(self):
         """Allow client proposals while associating each uploaded PDF with its project."""

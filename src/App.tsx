@@ -39,6 +39,11 @@ import { SettingsPage } from './account/SettingsPage';
 import { Modal } from './components/Modal';
 import { EmployeeProfile } from './people/EmployeeProfile';
 import { TaskDetail } from './tasks/TaskDetail';
+import { workspaceRequest } from './api/workspaceRequest';
+import {
+  getUnreadContractNotifications,
+  markContractNotificationsRead,
+} from './notifications/notificationState';
 
 const EMPTY_PROJECT_TEAMS: any[] = [];
 
@@ -201,9 +206,18 @@ function App() {
       : [];
   const approvalCount = approvalKeys.length;
   const unreadApprovalCount = approvalKeys.filter((key) => !seenApprovalKeys.includes(key)).length;
-  const unreadContractNotifications = notificationItems.filter(
-    (item) => item.kind === 'contract' && !item.read,
-  );
+  const unreadContractNotifications = getUnreadContractNotifications(notificationItems);
+  useEffect(() => {
+    if (view !== 'Contracts' || !authUser) return;
+    const ids = getUnreadContractNotifications(notificationItems).map((item) => item.id);
+    if (!ids.length) return;
+
+    setNotificationItems((current) => markContractNotificationsRead(current, ids));
+    workspaceRequest('/notifications/read', {
+      method: 'PATCH',
+      data: { ids },
+    }).catch(() => {});
+  }, [authUser, notificationItems, view]);
   const unreadContractProjectIds = new Set(
     unreadContractNotifications
       .map((item) => {
